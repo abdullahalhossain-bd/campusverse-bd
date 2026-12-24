@@ -8,39 +8,33 @@
   "properties": {
     "schema_version": {"const": 1},
     "campus_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,100}$"},
-    "assets": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "kind", "file", "sha256", "source", "technical"],
-        "properties": {
-          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"},
-          "kind": {"enum": ["building", "prop", "vegetation", "character", "decoration", "vehicle"]},
-          "file": {"type": "string", "pattern": "^[^\\\\\\\\].*\\\\.glb$"},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "source": {
-            "type": "object", "additionalProperties": false,
-            "required": ["reference", "creator", "license", "rights_status"],
-            "properties": {
-              "reference": {"type": "string", "minLength": 1},
-              "creator": {"type": "string", "minLength": 1},
-              "license": {"type": "string", "minLength": 1},
-              "rights_status": {"enum": ["approved", "permission_granted", "original", "public_domain", "pending"]}
-            }
-          },
-          "technical": {
-            "type": "object", "additionalProperties": false,
-            "required": ["triangles", "max_texture_dimension", "lod_levels", "collision"],
-            "properties": {
-              "triangles": {"type": "integer", "minimum": 1},
-              "max_texture_dimension": {"type": "integer", "minimum": 1, "maximum": 2048},
-              "lod_levels": {"type": "integer", "minimum": 0, "maximum": 3},
-              "collision": {"enum": ["none", "primitive", "convex"]}
-            }
-          }
-        }
+    "assets": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "file", "sha256", "source", "technical"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"},
+        "kind": {"enum": ["building", "prop", "vegetation", "character", "decoration", "vehicle"]},
+        "file": {"type": "string", "pattern": "^[^\\\\].*\\.glb$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "source": {"type": "object", "additionalProperties": false,
+          "required": ["reference", "creator", "license", "rights_status"],
+          "properties": {
+            "reference": {"type": "string", "minLength": 1},
+            "creator": {"type": "string", "minLength": 1},
+            "license": {"type": "string", "minLength": 1},
+            "rights_status": {"enum": ["approved", "permission_granted", "original", "public_domain", "pending"]}
+          }},
+        "technical": {"type": "object", "additionalProperties": false,
+          "required": ["triangles", "max_texture_dimension", "material_count", "uv_sets", "lod_levels", "collision"],
+          "properties": {
+            "triangles": {"type": "integer", "minimum": 1},
+            "max_texture_dimension": {"type": "integer", "minimum": 0, "maximum": 2048},
+            "material_count": {"type": "integer", "minimum": 0, "maximum": 128},
+            "uv_sets": {"type": "integer", "minimum": 0, "maximum": 4},
+            "lod_levels": {"type": "integer", "minimum": 0, "maximum": 3},
+            "collision": {"enum": ["none", "primitive", "convex"]}
+          }}
       }
-    }
+    }}
   }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dependency-free validator for CampusVerse campus GLB asset manifests."""
 from __future__ import annotations
-import argparse, hashlib, json, re, struct, sys
+import argparse, base64, hashlib, json, re, struct, sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -11,7 +11,6 @@ MAX_TEXTURE_DIMENSION = 2048
 MAX_LOD_LEVELS = 3
 TRIANGLE_BUDGETS = {"building": 50000, "prop": 12000, "vegetation": 8000, "character": 30000, "decoration": 8000, "vehicle": 20000}
 ALLOWED_COLLISION = {"none", "primitive", "convex"}
-ALLOWED_RIGHTS = {"approved", "permission_granted", "original", "public_domain", "pending"}
 
 class AssetValidationError(Exception):
     pass
@@ -34,14 +33,14 @@ def safe_asset_path(root: Path, relative: Any) -> Path:
     require(resolved == base or base in resolved.parents, f"asset escapes asset root: {relative}")
     return resolved
 
-def read_glb(path: Path) -> dict[str, Any]:
+def read_glb(path: Path) -> tuple[dict[str, Any], bytes]:
     data = path.read_bytes()
     require(len(data) >= 20, f"{path.name}: GLB is too small")
     magic, version, declared = struct.unpack_from("<4sII", data, 0)
     require(magic == b"glTF", f"{path.name}: invalid GLB magic")
     require(version == 2, f"{path.name}: only GLB 2.0 is supported")
     require(declared == len(data), f"{path.name}: GLB length header does not match file size")
-    offset, index, document = 12, 0, None
+    offset, index, document, binary = 12, 0, None, b""
     while offset < len(data):
         require(offset + 8 <= len(data), f"{path.name}: truncated GLB chunk header")
         length, kind = struct.unpack_from("<I4s", data, offset)
@@ -58,32 +57,126 @@ def read_glb(path: Path) -> dict[str, Any]:
                 document = json.loads(chunk.decode("utf-8").rstrip(" \t\r\n\x00"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise AssetValidationError(f"{path.name}: invalid GLB JSON: {exc}") from exc
+        elif kind == b"BIN\x00":
+            require(not binary, f"{path.name}: duplicate BIN chunks")
+            binary = chunk
         index += 1
     require(offset == len(data) and isinstance(document, dict), f"{path.name}: missing or malformed GLB JSON chunk")
     require(isinstance(document.get("asset"), dict) and document["asset"].get("version") == "2.0",
             f"{path.name}: glTF asset.version must be '2.0'")
     for group in ("buffers", "images"):
-        for item in document.get(group, []):
+        entries = document.get(group, [])
+        require(isinstance(entries, list), f"{path.name}: {group} must be an array")
+        for item in entries:
             require(isinstance(item, dict), f"{path.name}: malformed {group} entry")
             uri = item.get("uri")
-            require(uri is None or uri.startswith("data:"), f"{path.name}: external {group} URI is forbidden")
-    return document
+            require(uri is None or (isinstance(uri, str) and uri.startswith("data:")),
+                    f"{path.name}: external {group} URI is forbidden")
+    return document, binary
 
-def triangle_count(document: dict[str, Any], filename: str) -> int:
-    accessors, total = document.get("accessors", []), 0
-    for mesh in document.get("meshes", []):
+def embedded_image_bytes(image: dict[str, Any], doc: dict[str, Any], binary: bytes, filename: str) -> bytes:
+    if "bufferView" in image:
+        views = doc.get("bufferViews", [])
+        index = image["bufferView"]
+        require(isinstance(index, int) and 0 <= index < len(views), f"{filename}: image has invalid bufferView")
+        view = views[index]
+        require(isinstance(view, dict), f"{filename}: malformed image bufferView")
+        offset, length = view.get("byteOffset", 0), view.get("byteLength")
+        require(isinstance(offset, int) and isinstance(length, int) and offset >= 0 and length > 0
+                and offset + length <= len(binary), f"{filename}: image bufferView is outside embedded BIN data")
+        return binary[offset:offset + length]
+    uri = image.get("uri")
+    require(isinstance(uri, str) and uri.startswith("data:"), f"{filename}: image must be embedded")
+    try:
+        header, payload = uri.split(",", 1)
+        require(";base64" in header, f"{filename}: embedded image must use base64 data URI")
+        return base64.b64decode(payload, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise AssetValidationError(f"{filename}: invalid embedded image data URI") from exc
+
+def image_dimensions(data: bytes, filename: str) -> tuple[int, int]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        require(len(data) >= 24 and data[12:16] == b"IHDR", f"{filename}: malformed PNG image")
+        width, height = struct.unpack_from(">II", data, 16)
+    elif data.startswith(b"\xff\xd8"):
+        width = height = 0
+        pos = 2
+        while pos + 4 <= len(data):
+            if data[pos] != 0xFF:
+                pos += 1
+                continue
+            while pos < len(data) and data[pos] == 0xFF:
+                pos += 1
+            if pos >= len(data):
+                break
+            marker = data[pos]
+            pos += 1
+            if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+                continue
+            if pos + 2 > len(data):
+                break
+            size = struct.unpack_from(">H", data, pos)[0]
+            require(size >= 2 and pos + size <= len(data), f"{filename}: malformed JPEG segment")
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                require(size >= 7, f"{filename}: malformed JPEG frame")
+                height, width = struct.unpack_from(">HH", data, pos + 3)
+                break
+            pos += size
+        require(width > 0 and height > 0, f"{filename}: JPEG dimensions could not be read")
+    else:
+        raise AssetValidationError(f"{filename}: only embedded PNG/JPEG textures are supported")
+    require(width > 0 and height > 0, f"{filename}: invalid image dimensions")
+    return width, height
+
+def inspect_glb(doc: dict[str, Any], binary: bytes, filename: str) -> dict[str, int]:
+    accessors = doc.get("accessors", [])
+    require(isinstance(accessors, list), f"{filename}: accessors must be an array")
+    triangles, uv_sets = 0, set()
+    for mesh in doc.get("meshes", []):
+        require(isinstance(mesh, dict), f"{filename}: malformed mesh")
         for primitive in mesh.get("primitives", []):
+            require(isinstance(primitive, dict), f"{filename}: malformed primitive")
             mode = primitive.get("mode", 4)
             require(mode in (4, 5, 6), f"{filename}: only triangle primitives are supported")
-            accessor = primitive.get("indices")
-            if accessor is None:
-                accessor = primitive.get("attributes", {}).get("POSITION")
-            require(isinstance(accessor, int) and 0 <= accessor < len(accessors),
+            accessor_index = primitive.get("indices")
+            if accessor_index is None:
+                accessor_index = primitive.get("attributes", {}).get("POSITION")
+            require(isinstance(accessor_index, int) and 0 <= accessor_index < len(accessors),
                     f"{filename}: primitive has no valid index/position accessor")
-            count = accessors[accessor].get("count")
+            count = accessors[accessor_index].get("count")
             require(isinstance(count, int) and count >= 0, f"{filename}: invalid accessor count")
-            total += count // 3 if mode == 4 else max(0, count - 2)
-    return total
+            triangles += count // 3 if mode == 4 else max(0, count - 2)
+            attrs = primitive.get("attributes", {})
+            require(isinstance(attrs, dict), f"{filename}: malformed primitive attributes")
+            for semantic, uv_index in attrs.items():
+                match = re.fullmatch(r"TEXCOORD_(\d+)", semantic)
+                if not match:
+                    continue
+                uv_sets.add(int(match.group(1)))
+                require(isinstance(uv_index, int) and 0 <= uv_index < len(accessors),
+                        f"{filename}: {semantic} accessor is invalid")
+                bounds = accessors[uv_index]
+                minimum, maximum = bounds.get("min"), bounds.get("max")
+                if minimum is not None and maximum is not None:
+                    require(isinstance(minimum, list) and isinstance(maximum, list)
+                            and len(minimum) >= 2 and len(maximum) >= 2,
+                            f"{filename}: {semantic} min/max metadata is malformed")
+                    require(all(isinstance(v, (int, float)) for v in minimum[:2] + maximum[:2]),
+                            f"{filename}: {semantic} bounds must be numeric")
+                    require(minimum[0] >= -0.001 and minimum[1] >= -0.001
+                            and maximum[0] <= 1.001 and maximum[1] <= 1.001,
+                            f"{filename}: {semantic} UV bounds exceed 0..1; tiling needs explicit review")
+    images = doc.get("images", [])
+    require(isinstance(images, list), f"{filename}: images must be an array")
+    max_dimension = 0
+    for image in images:
+        require(isinstance(image, dict), f"{filename}: malformed image")
+        width, height = image_dimensions(embedded_image_bytes(image, doc, binary, filename), filename)
+        max_dimension = max(max_dimension, width, height)
+    materials = doc.get("materials", [])
+    require(isinstance(materials, list), f"{filename}: materials must be an array")
+    return {"triangles": triangles, "max_texture_dimension": max_dimension,
+            "material_count": len(materials), "uv_sets": len(uv_sets)}
 
 def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_rights: bool = False) -> list[str]:
     try:
@@ -122,28 +215,29 @@ def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_right
             require(isinstance(source.get(field), str) and bool(source[field].strip()),
                     f"{label}.source.{field} is required")
         rights = source.get("rights_status")
-        require(isinstance(rights, str) and rights in ALLOWED_RIGHTS, f"{label}.source.rights_status is invalid")
+        require(isinstance(rights, str) and rights in {"approved", "permission_granted", "original", "public_domain", "pending"},
+                f"{label}.source.rights_status is invalid")
         require(allow_pending_rights or rights != "pending",
                 f"{relative}: rights status is pending; do not ship unapproved assets")
         tech = asset.get("technical")
         require(isinstance(tech, dict), f"{label}.technical must be an object")
-        triangles = tech.get("triangles")
-        require(isinstance(triangles, int) and triangles > 0, f"{label}.technical.triangles must be positive")
-        require(triangles <= TRIANGLE_BUDGETS[kind],
-                f"{relative}: triangle budget exceeded ({triangles} > {TRIANGLE_BUDGETS[kind]})")
-        texture = tech.get("max_texture_dimension")
-        require(isinstance(texture, int) and 0 < texture <= MAX_TEXTURE_DIMENSION,
-                f"{label}.technical.max_texture_dimension must be 1..{MAX_TEXTURE_DIMENSION}")
-        lod = tech.get("lod_levels")
-        require(isinstance(lod, int) and 0 <= lod <= MAX_LOD_LEVELS,
-                f"{label}.technical.lod_levels must be 0..{MAX_LOD_LEVELS}")
+        budgets = {"triangles": (1, TRIANGLE_BUDGETS[kind]), "max_texture_dimension": (0, MAX_TEXTURE_DIMENSION),
+                   "lod_levels": (0, MAX_LOD_LEVELS), "material_count": (0, 128), "uv_sets": (0, 4)}
+        for field, (low, high) in budgets.items():
+            value = tech.get(field)
+            require(isinstance(value, int) and low <= value <= high,
+                    f"{label}.technical.{field} must be {low}..{high}")
         collision = tech.get("collision")
         require(isinstance(collision, str) and collision in ALLOWED_COLLISION, f"{label}.technical.collision is invalid")
-        glb = read_glb(path)
-        actual = triangle_count(glb, relative)
-        require(actual > 0, f"{relative}: GLB contains no triangle geometry")
-        require(actual == triangles, f"{relative}: manifest triangle count {triangles} does not match GLB count {actual}")
-        messages.append(f"OK {aid}: {relative} ({actual:,} triangles, {path.stat().st_size:,} bytes)")
+        glb, binary = read_glb(path)
+        actual = inspect_glb(glb, binary, relative)
+        require(actual["triangles"] > 0, f"{relative}: GLB contains no triangle geometry")
+        for field, value in actual.items():
+            require(value == tech[field],
+                    f"{relative}: manifest {field} {tech[field]} does not match GLB value {value}")
+        require(actual["max_texture_dimension"] <= MAX_TEXTURE_DIMENSION,
+                f"{relative}: embedded texture exceeds {MAX_TEXTURE_DIMENSION}px")
+        messages.append(f"OK {aid}: {relative} ({actual['triangles']:,} triangles, {actual['material_count']} materials, {actual['uv_sets']} UV sets, max texture {actual['max_texture_dimension']}px)")
     if not assets:
         messages.append("WARN: no production assets registered yet; reference collection/modeling is pending")
     return messages

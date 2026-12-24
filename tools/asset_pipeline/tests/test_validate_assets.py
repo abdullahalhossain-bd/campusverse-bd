@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from tools.asset_pipeline.validate_assets import AssetValidationError, validate_manifest
+from tools.asset_pipeline.validate_assets import AssetValidationError, inspect_glb, validate_manifest
 
 def make_glb():
     doc = {
@@ -23,7 +23,7 @@ def make_glb():
     total = 12 + 8 + len(chunk) + 8 + len(binary)
     return (struct.pack("<4sII", b"glTF", 2, total)
             + struct.pack("<I4s", len(chunk), b"JSON") + chunk
-            + struct.pack("<I4s", len(binary), b"BIN\x00") + binary)
+            + struct.pack("<I4s", len(binary), b"BIN\\x00") + binary)
 
 class AssetPipelineTests(unittest.TestCase):
     def setUp(self):
@@ -39,8 +39,8 @@ class AssetPipelineTests(unittest.TestCase):
                 "sha256": hashlib.sha256(self.asset.read_bytes()).hexdigest(),
                 "source": {"reference": "original blockout test fixture", "creator": "CampusVerse team",
                            "license": "CC0-1.0", "rights_status": "original"},
-                "technical": {"triangles": 1, "max_texture_dimension": 1024,
-                              "lod_levels": 1, "collision": "primitive"}
+                "technical": {"triangles": 1, "max_texture_dimension": 0,
+                              "material_count": 0, "uv_sets": 0, "lod_levels": 1, "collision": "primitive"}
             }]
         }
         self.write_manifest()
@@ -81,7 +81,7 @@ class AssetPipelineTests(unittest.TestCase):
     def test_triangle_count_must_match_glb(self):
         self.manifest["assets"][0]["technical"]["triangles"] = 2
         self.write_manifest()
-        with self.assertRaisesRegex(AssetValidationError, "does not match GLB count"):
+        with self.assertRaisesRegex(AssetValidationError, "manifest triangles 2 does not match"):
             validate_manifest(self.manifest_path, self.root)
 
     def test_empty_manifest_is_valid_scaffold(self):
@@ -99,6 +99,23 @@ class AssetPipelineTests(unittest.TestCase):
         self.write_manifest()
         with self.assertRaisesRegex(AssetValidationError, "file must be a string"):
             validate_manifest(self.manifest_path, self.root)
+
+    def test_embedded_png_dimensions_and_materials_are_measured(self):
+        png = b"\\x89PNG\\r\\n\\x1a\\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 4, 2) + bytes(5)
+        png += struct.pack(">I", 0) + b"IEND"
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(png)}],
+               "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(png)}],
+               "images": [{"bufferView": 0, "mimeType": "image/png"}],
+               "materials": [{"name": "brick"}]}
+        measured = inspect_glb(doc, png, "texture.glb")
+        self.assertEqual(measured["max_texture_dimension"], 4)
+        self.assertEqual(measured["material_count"], 1)
+
+    def test_uv_bounds_outside_unit_square_fail(self):
+        doc = {"accessors": [{"count": 3, "min": [0, 0], "max": [1.2, 1]}],
+               "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 0}}]}]}
+        with self.assertRaisesRegex(AssetValidationError, "UV bounds exceed"):
+            inspect_glb(doc, b"", "uv.glb")
 
 if __name__ == "__main__":
     unittest.main()
