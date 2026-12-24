@@ -13,7 +13,7 @@ Last updated: 2026-12-24
 - [x] Campus, API, validator, admin, tools and infrastructure boundaries.
 
 ## Not done / not claimed
-- [ ] CI workflow executed successfully on GitHub.
+- [x] CI workflow passed on GitHub Actions (Godot 4.8 headless import + main-scene smoke run; 2026-12-24).
 - [ ] Godot editor import checked locally.
 - [ ] Android SDK configured.
 - [ ] APK/AAB exported.
