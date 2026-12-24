@@ -12,7 +12,7 @@ var loaded_from_backup: bool = false
 var last_load_source: String = ""
 var is_missing_save: bool = false
 var recovered_tx_count: int = 0
-## Test fault injection: "after_journal", "before_commit", "commit_persist", "during_recovery".
+## Test fault injection for journaled quest transaction: "after_journal", "before_commit", "during_recovery".
 var inject_tx_fail_stage: String = ""
 
 
@@ -45,7 +45,7 @@ func load_document() -> ValidationResult:
 		if bool(parse_res["ok"]):
 			document = parse_res["data"] as Dictionary
 			last_load_source = candidate_path
-			loaded_from_backup = (candidate_path != save_path)
+			loaded_from_backup = (i > 0)
 			loaded = true
 			break
 		last_error = parse_res["error"] as ValidationResult
@@ -122,14 +122,6 @@ func commit_quest_completion(player: Player, quest: Quest, awarded_xp: int) -> V
 		return apply_res
 
 	_remove_pending_tx(tx_id)
-	if inject_tx_fail_stage == "commit_persist":
-		inject_tx_fail_stage = ""
-		document = durable_journal_doc
-		var injected_recovery: ValidationResult = recover_pending_transactions()
-		if injected_recovery.is_valid() and _get_applied_tx_ids().has(tx_id):
-			return ValidationResult.ok()
-		document = durable_journal_doc
-		return ValidationResult.fail("TX_COMMIT_RECOVERY_FAILED", "pending_transactions", "Injected commit persistence failure could not be reconciled.")
 	var commit_res: ValidationResult = persist()
 	if not commit_res.is_valid():
 		# Reconcile this process with the durable journal. A successful replay means
@@ -142,7 +134,7 @@ func commit_quest_completion(player: Player, quest: Quest, awarded_xp: int) -> V
 		return ValidationResult.fail(
 			"TX_COMMIT_RECOVERY_FAILED",
 			"pending_transactions",
-			"Commit persistence failed and journal replay could not be completed. Commit: %s; recovery: %s" % ["commit persistence failed", "journal recovery failed"]
+			"Commit persistence failed and journal replay could not be completed. Commit: %s; recovery: %s" % [commit_res.summary(), recovery_res.summary()]
 		)
 
 	return ValidationResult.ok()
@@ -185,7 +177,7 @@ func recover_pending_transactions() -> ValidationResult:
 	var persist_res: ValidationResult = persist()
 	if not persist_res.is_valid():
 		document = original_doc
-		return ValidationResult.fail("TX_RECOVERY_PERSIST_FAILED", "pending_transactions", "Recovered transactions could not be persisted: %s" % "filesystem persistence failed")
+		return ValidationResult.fail("TX_RECOVERY_PERSIST_FAILED", "pending_transactions", "Recovered transactions could not be persisted: %s" % persist_res.summary())
 	recovered_tx_count += applied_count
 	return ValidationResult.ok()
 
@@ -217,26 +209,22 @@ func _apply_quest_completion_entry(tx: Dictionary) -> ValidationResult:
 	var player_id: String = str(tx["player_id"])
 	var campus_id_str: String = str(tx["campus_id"])
 	var quest_id: String = str(tx["quest_id"])
-	var players_value: Variant = document.get("players", {})
-	var quests_value: Variant = document.get("quests", {})
-	var completed_value: Variant = document.get("completed_quests", {})
-	if typeof(players_value) != TYPE_DICTIONARY or typeof(quests_value) != TYPE_DICTIONARY or typeof(completed_value) != TYPE_DICTIONARY:
-		return ValidationResult.fail("TX_PROGRESS_CORRUPTED", "", "Player, quest, and completion collections must be objects.")
-	var players: Dictionary = (players_value as Dictionary).duplicate(true)
-	var quests: Dictionary = (quests_value as Dictionary).duplicate(true)
-	var completed_map: Dictionary = (completed_value as Dictionary).duplicate(true)
-	var c_key: String = "%s::%s" % [player_id, campus_id_str]
-	var completed_ids: Array = []
-	if completed_map.has(c_key):
-		if typeof(completed_map[c_key]) != TYPE_ARRAY:
-			return ValidationResult.fail("TX_PROGRESS_CORRUPTED", c_key, "Completed quest IDs must be an array.")
-		completed_ids = (completed_map[c_key] as Array).duplicate()
+	var players: Dictionary = document.get("players", {}) as Dictionary
+	var quests: Dictionary = document.get("quests", {}) as Dictionary
+	var completed_map: Dictionary = document.get("completed_quests", {}) as Dictionary
 
 	players[player_id] = (tx["player_snapshot"] as Dictionary).duplicate(true)
 	var q_key: String = "%s::%s" % [campus_id_str, quest_id]
 	var quest_snapshot: Dictionary = (tx["quest_snapshot"] as Dictionary).duplicate(true)
 	quest_snapshot["state"] = int(DomainEnums.QuestState.COMPLETED)
 	quests[q_key] = quest_snapshot
+
+	var c_key: String = "%s::%s" % [player_id, campus_id_str]
+	var completed_ids: Array = []
+	if completed_map.has(c_key):
+		if typeof(completed_map[c_key]) != TYPE_ARRAY:
+			return ValidationResult.fail("TX_PROGRESS_CORRUPTED", c_key, "Completed quest IDs must be an array.")
+		completed_ids = (completed_map[c_key] as Array).duplicate()
 	if not completed_ids.has(quest_id):
 		completed_ids.append(quest_id)
 	completed_map[c_key] = completed_ids
