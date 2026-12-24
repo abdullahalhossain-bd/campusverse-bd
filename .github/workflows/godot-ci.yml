@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: ["game/**", "tools/**", "campus-content/**", ".github/workflows/godot-ci.yml"]
   pull_request:
-    paths: ["game/**", ".github/workflows/godot-ci.yml"]
+    paths: ["game/**", "tools/**", "campus-content/**", ".github/workflows/godot-ci.yml"]
   workflow_dispatch:
 permissions:
   contents: read
