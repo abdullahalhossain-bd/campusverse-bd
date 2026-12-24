@@ -86,6 +86,8 @@ func write_text_recoverable(target_path: String, content: String) -> ValidationR
 	if inject_fail_stage == "rename_tmp":
 		inject_fail_stage = ""
 		return ValidationResult.fail("SAVE_PROMOTE_INTERRUPTED", "target_path", "Simulated interruption after old primary removal and before temp promotion.")
+	if inject_fail_stage == "restore_backup":
+		return _restore_primary_from_backup(target_path, ERR_FAILED)
 
 	var rename_err: Error = DirAccess.rename_absolute(tmp_path, target_path)
 	if rename_err != OK:
