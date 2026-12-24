@@ -30,25 +30,20 @@ static func _test_enter_campus(t: DomainTestAssert) -> void:
 
 	var uc := EnterCampusUseCase.new(campus_repo, player_repo)
 
-	# Missing player
 	var missing_player: UseCaseResult = uc.execute("unknown_player", campus.id)
 	t.assert_true(missing_player.has_error_code("PLAYER_NOT_FOUND"), "Missing player rejected")
 
-	# Missing/unavailable campus
 	var missing_campus: UseCaseResult = uc.execute("player_01", CampusId.new("bd.dhaka.missing_college"))
 	t.assert_true(missing_campus.has_error_code("CAMPUS_UNAVAILABLE"), "Unavailable campus rejected")
 
-	# Unknown zone
 	var bad_zone: UseCaseResult = uc.execute("player_01", campus.id, "secret_rooftop")
 	t.assert_true(bad_zone.has_error_code("CAMPUS_ZONE_NOT_FOUND"), "Unknown zone rejected")
 
-	# Repository save failure propagation + rollback
 	player_repo.fail_next_save = true
 	var save_fail: UseCaseResult = uc.execute("player_01", campus.id, "academic_block")
 	t.assert_true(save_fail.has_error_code("STORAGE_WRITE_FAILED"), "Save failure propagated")
 	t.assert_eq(player.current_zone_id, "main_gate", "Player zone rolled back on save failure")
 
-	# Success
 	var ok_res: UseCaseResult = uc.execute("player_01", campus.id, "academic_block")
 	t.assert_true(ok_res.success, "Valid campus entry succeeds")
 	t.assert_eq(player.current_zone_id, "academic_block", "Player moved to requested zone")
@@ -65,7 +60,6 @@ static func _test_interact_with_npc(t: DomainTestAssert) -> void:
 	var local_npc := Npc.new("npc_teacher", active_cid, LocalizedText.new("Mr. Rahman"), DomainEnums.NpcRole.TEACHER, "academic_block")
 	npc_repo.register_npc(local_npc)
 
-	# Simulate mis-scoped NPC from another campus returned under active campus key
 	var foreign_npc := Npc.new("npc_foreign", other_cid, LocalizedText.new("Guest"), DomainEnums.NpcRole.VISITOR)
 	npc_repo.register_npc(foreign_npc, active_cid.value)
 
@@ -94,20 +88,29 @@ static func _test_choose_dialogue(t: DomainTestAssert) -> void:
 
 	var opt_locked := DialogueOption.new("opt_notes", LocalizedText.new("Ask for notes"), "node_end", "id_card", 10, 5)
 	var opt_open := DialogueOption.new("opt_greet", LocalizedText.new("Greet"), "node_end", "", 0, 10)
-	var node_start := DialogueNode.new("node_start", "npc_teacher", LocalizedText.new("Hello"), [opt_locked, opt_open] as Array[DialogueOption])
+	var opt_broken_next := DialogueOption.new("opt_broken", LocalizedText.new("Broken branch"), "node_missing", "", 0, 15)
+	var node_start := DialogueNode.new(
+		"node_start",
+		"npc_teacher",
+		LocalizedText.new("Hello"),
+		[opt_locked, opt_open, opt_broken_next] as Array[DialogueOption]
+	)
 	var node_end := DialogueNode.new("node_end", "npc_teacher", LocalizedText.new("See you!"))
 	dialogue_repo.register(cid, node_start)
 	dialogue_repo.register(cid, node_end)
 
 	var uc := ChooseDialogueUseCase.new(player_repo, npc_repo, dialogue_repo)
 
-	# Unavailable due to missing inventory item
 	var missing_item: UseCaseResult = uc.execute("player_01", "node_start", "opt_notes")
 	t.assert_true(missing_item.has_error_code("DIALOGUE_OPTION_UNAVAILABLE"), "Option unavailable without required item")
 
-	# Non-existent option
 	var bad_opt: UseCaseResult = uc.execute("player_01", "node_start", "opt_missing")
 	t.assert_true(bad_opt.has_error_code("DIALOGUE_OPTION_NOT_FOUND"), "Missing option rejected")
+
+	# Regression test: missing next node must NOT persist relationship mutation
+	var broken_next: UseCaseResult = uc.execute("player_01", "node_start", "opt_broken")
+	t.assert_true(broken_next.has_error_code("DIALOGUE_NEXT_NODE_NOT_FOUND"), "Missing next node rejected")
+	t.assert_eq(npc_repo.get_relationship("player_01", "npc_teacher").affinity, 20, "Affinity unchanged when next node missing")
 
 	# Save failure rollback
 	npc_repo.fail_next_relationship_save = true
@@ -144,26 +147,41 @@ static func _test_complete_quest(t: DomainTestAssert) -> void:
 
 	var uc := CompleteQuestUseCase.new(player_repo, quest_repo)
 
-	# Prerequisite failure
 	var prereq_fail: UseCaseResult = uc.execute("player_01", "quest_main")
 	t.assert_true(prereq_fail.has_error_code("QUEST_PREREQUISITES_UNMET"), "Missing prerequisite blocks completion")
 
-	# Mark prerequisite done; incomplete objective still blocks completion
 	quest_repo.mark_completed("player_01", cid, "quest_prereq")
 	var obj_fail: UseCaseResult = uc.execute("player_01", "quest_main")
 	t.assert_true(obj_fail.has_error_code("QUEST_OBJECTIVES_INCOMPLETE"), "Incomplete objective blocks completion")
 
-	# Complete objective; verify repository failure propagation
 	obj.advance(1)
+
+	# Failure injection 1: mark_completed fails
 	quest_repo.fail_next_mark = true
 	var mark_fail: UseCaseResult = uc.execute("player_01", "quest_main")
-	t.assert_true(mark_fail.has_error_code("STORAGE_WRITE_FAILED"), "Repository mark_completed failure propagated")
+	t.assert_true(mark_fail.has_error_code("STORAGE_WRITE_FAILED"), "mark_completed failure propagated")
 	t.assert_eq(quest.state, DomainEnums.QuestState.ACTIVE, "Quest state rolled back on mark failure")
-	t.assert_eq(player.rpg_xp, 0, "XP not awarded on failure")
+	t.assert_eq(player.rpg_xp, 0, "XP not awarded on mark failure")
 
-	# Successful completion
+	# Failure injection 2: quest_repo.save fails -> completion mark rolled back
+	quest_repo.fail_next_save = true
+	var q_save_fail: UseCaseResult = uc.execute("player_01", "quest_main")
+	t.assert_true(q_save_fail.has_error_code("STORAGE_WRITE_FAILED"), "quest save failure propagated")
+	t.assert_false(quest_repo.get_completed_quest_ids("player_01", cid).has("quest_main"), "Completion mark rolled back on quest save failure")
+	t.assert_eq(quest.state, DomainEnums.QuestState.ACTIVE, "Quest state rolled back on quest save failure")
+	t.assert_eq(player.rpg_xp, 0, "XP not awarded on quest save failure")
+
+	# Failure injection 3: player_repo.save fails -> mark, quest state, and XP all rolled back
+	player_repo.fail_next_save = true
+	var p_save_fail: UseCaseResult = uc.execute("player_01", "quest_main")
+	t.assert_true(p_save_fail.has_error_code("STORAGE_WRITE_FAILED"), "player save failure propagated")
+	t.assert_false(quest_repo.get_completed_quest_ids("player_01", cid).has("quest_main"), "Completion mark rolled back on player save failure")
+	t.assert_eq(quest.state, DomainEnums.QuestState.ACTIVE, "Quest state rolled back on player save failure")
+	t.assert_eq(player.rpg_xp, 0, "XP rolled back on player save failure")
+
+	# Retry succeeds and grants reward exactly once
 	var ok_res: UseCaseResult = uc.execute("player_01", "quest_main")
-	t.assert_true(ok_res.success, "Valid quest completion succeeds")
+	t.assert_true(ok_res.success, "Retry after failures succeeds")
 	t.assert_eq(quest.state, DomainEnums.QuestState.COMPLETED, "Quest state transitioned to COMPLETED")
 	t.assert_eq(player.rpg_xp, 150, "RPG XP granted once")
 

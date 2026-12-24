@@ -5,7 +5,7 @@
 1. **Presentation** — Godot scenes/UI: menus, HUD, touch controls, dialogue, quest journal. Displays state and forwards user intent; never writes saves or calls HTTP directly.
 2. **Application** — use cases (`game/scripts/application/`): `EnterCampusUseCase`, `InteractWithNpcUseCase`, `ChooseDialogueUseCase`, and `CompleteQuestUseCase`. Coordinates domain operations through `RefCounted` repository contracts (`CampusRepository`, `PlayerRepository`, `NpcRepository`, `QuestRepository`, `DialogueRepository`) and returns structured `UseCaseResult` objects.
 3. **Domain** — rules and models (`game/scripts/domain/`): Player, Campus, NPC, Dialogue, Quest, Timetable, Attendance, Subject, Exam, GPA, Inventory, Relationship and WorldClock. Must not depend on UI, HTTP, CMS SDKs or Android APIs.
-4. **Infrastructure** — local save storage, remote API client, package cache, catalog repository and download implementation.
+4. **Infrastructure** — (`game/scripts/infrastructure/`): `AtomicFileStore`, `SaveMigrator` (v1→v2), `SaveSerializer`, `LocalSaveStore`, `FileSystemPlayerRepository`, `FileSystemQuestRepository`, `FileSystemNpcRepository`, and `InstalledCampusStore`. Implements Application contracts using `user://` only, with temp-file writes, backup rotation, corruption recovery, and staged package activation.
 5. **Content Runtime** — validates manifests/data, resolves assets, loads campus scenes, spawns NPCs and schedules.
 6. **Platform Adapters** — Android file/photo picker, permissions, safe areas, vibration, audio focus and device capability adapters.
 
@@ -35,7 +35,7 @@ Do not choose PCK blindly. Prototype PCK runtime loading on Android with the pin
 
 ## Save/offline
 
-Local saves include player/avatar configuration, campus/position, quests, relationships, attendance, GPA, inventory, achievements, settings and installed package versions. Use versioned schemas, migrations, atomic writes, backup rotation and corruption recovery. No source avatar photo is stored by default. Installed campus content remains playable offline.
+Local saves include player/avatar configuration, campus/position, quests, relationships, attendance, GPA, inventory, achievements, settings and installed package versions. Use versioned schemas, migrations, temp-file writes with read-back verification, backup rotation and corruption recovery (`user://saves/save_v2.json`). No source avatar photo is stored by default. Installed campus content remains playable offline.
 
 ## Key module boundaries
 

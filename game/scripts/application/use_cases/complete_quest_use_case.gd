@@ -1,6 +1,7 @@
 class_name CompleteQuestUseCase
 extends RefCounted
 ## Completes an active quest, validates prerequisites and objectives, and grants RPG XP once.
+## Performs explicit rollback across repository boundaries so failed saves never consume a reward.
 
 var _player_repo: PlayerRepository
 var _quest_repo: QuestRepository
@@ -43,18 +44,20 @@ func execute(player_id: String, quest_id: String) -> UseCaseResult:
 	if not quest.prerequisites_met(completed_ids):
 		return UseCaseResult.fail("QUEST_PREREQUISITES_UNMET", "prerequisite_quest_ids", "Quest prerequisites are not met.")
 
+	var prev_state: DomainEnums.QuestState = quest.state
 	var complete_res: ValidationResult = quest.complete()
 	if not complete_res.is_valid():
 		return UseCaseResult.from_validation(complete_res)
 
 	var mark_res: ValidationResult = _quest_repo.mark_completed(player_id, player.active_campus_id, quest_id)
 	if not mark_res.is_valid():
-		quest.state = DomainEnums.QuestState.ACTIVE
+		quest.state = prev_state
 		return UseCaseResult.from_validation(mark_res)
 
 	var save_quest_res: ValidationResult = _quest_repo.save(quest)
 	if not save_quest_res.is_valid():
-		quest.state = DomainEnums.QuestState.ACTIVE
+		quest.state = prev_state
+		_quest_repo.unmark_completed(player_id, player.active_campus_id, quest_id)
 		return UseCaseResult.from_validation(save_quest_res)
 
 	var awarded_xp: int = quest.rpg_xp_reward
@@ -62,10 +65,17 @@ func execute(player_id: String, quest_id: String) -> UseCaseResult:
 		var prev_xp: int = player.rpg_xp
 		var xp_res: ValidationResult = player.add_rpg_xp(awarded_xp)
 		if not xp_res.is_valid():
+			quest.state = prev_state
+			_quest_repo.unmark_completed(player_id, player.active_campus_id, quest_id)
+			_quest_repo.save(quest)
 			return UseCaseResult.from_validation(xp_res)
+
 		var save_player_res: ValidationResult = _player_repo.save(player)
 		if not save_player_res.is_valid():
 			player.rpg_xp = prev_xp
+			quest.state = prev_state
+			_quest_repo.unmark_completed(player_id, player.active_campus_id, quest_id)
+			_quest_repo.save(quest)
 			return UseCaseResult.from_validation(save_player_res)
 
 	return UseCaseResult.ok({

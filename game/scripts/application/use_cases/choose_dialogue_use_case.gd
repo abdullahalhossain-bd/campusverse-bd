@@ -1,6 +1,7 @@
 class_name ChooseDialogueUseCase
 extends RefCounted
 ## Resolves a player's choice on a branching dialogue node with inventory and affinity checks.
+## Validates next_node before persisting any relationship mutation to avoid partial state.
 
 var _player_repo: PlayerRepository
 var _npc_repo: NpcRepository
@@ -58,6 +59,16 @@ func execute(player_id: String, node_id: String, option_id: String) -> UseCaseRe
 	if not selected_option.is_available_for(player.inventory, relationship):
 		return UseCaseResult.fail("DIALOGUE_OPTION_UNAVAILABLE", "option_id", "Option '%s' requirements are not met." % option_id)
 
+	# Resolve and validate next node BEFORE mutating or persisting relationship state.
+	var next_node: DialogueNode = null
+	if not selected_option.next_node_id.is_empty():
+		next_node = _dialogue_repo.find_node(player.active_campus_id, selected_option.next_node_id)
+		if next_node == null:
+			return UseCaseResult.fail("DIALOGUE_NEXT_NODE_NOT_FOUND", "next_node_id", "Next dialogue node '%s' was not found." % selected_option.next_node_id)
+		var next_validation: ValidationResult = next_node.validate()
+		if not next_validation.is_valid():
+			return UseCaseResult.from_validation(next_validation)
+
 	if selected_option.affinity_delta != 0 and relationship != null and _npc_repo != null:
 		var prev_affinity: int = relationship.affinity
 		relationship.adjust_affinity(selected_option.affinity_delta)
@@ -65,12 +76,6 @@ func execute(player_id: String, node_id: String, option_id: String) -> UseCaseRe
 		if not save_rel.is_valid():
 			relationship.affinity = prev_affinity
 			return UseCaseResult.from_validation(save_rel)
-
-	var next_node: DialogueNode = null
-	if not selected_option.next_node_id.is_empty():
-		next_node = _dialogue_repo.find_node(player.active_campus_id, selected_option.next_node_id)
-		if next_node == null:
-			return UseCaseResult.fail("DIALOGUE_NEXT_NODE_NOT_FOUND", "next_node_id", "Next dialogue node '%s' was not found." % selected_option.next_node_id)
 
 	return UseCaseResult.ok({
 		"selected_option": selected_option,

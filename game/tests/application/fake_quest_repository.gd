@@ -1,6 +1,6 @@
 class_name FakeQuestRepository
 extends QuestRepository
-## In-memory fake QuestRepository supporting completed-set tracking and failure injection.
+## In-memory fake QuestRepository supporting completed-set tracking, rollback and failure injection.
 
 var quests: Dictionary = {}
 var completed: Dictionary = {}
@@ -51,4 +51,12 @@ func mark_completed(player_id: String, campus_id: CampusId, quest_id: String) ->
 	var arr: Array = completed[key] as Array
 	if not arr.has(quest_id):
 		arr.append(quest_id)
+	return ValidationResult.ok()
+
+
+func unmark_completed(player_id: String, campus_id: CampusId, quest_id: String) -> ValidationResult:
+	var key: String = "%s::%s" % [player_id, campus_id.value]
+	if completed.has(key):
+		var arr: Array = completed[key] as Array
+		arr.erase(quest_id)
 	return ValidationResult.ok()

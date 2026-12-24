@@ -22,3 +22,8 @@ func save(_quest: Quest) -> ValidationResult:
 func mark_completed(_player_id: String, _campus_id: CampusId, _quest_id: String) -> ValidationResult:
 	## Records completion of quest_id for player_id so duplicate rewards are prevented.
 	return ValidationResult.fail("REPOSITORY_NOT_IMPLEMENTED", "mark_completed", "QuestRepository.mark_completed must be implemented by a subclass.")
+
+
+func unmark_completed(_player_id: String, _campus_id: CampusId, _quest_id: String) -> ValidationResult:
+	## Rolls back a completion mark if a subsequent persistence step fails.
+	return ValidationResult.fail("REPOSITORY_NOT_IMPLEMENTED", "unmark_completed", "QuestRepository.unmark_completed must be implemented by a subclass.")
