@@ -1,0 +1,42 @@
+name: Godot CI
+on:
+  push:
+    branches: [main]
+    paths: ["game/**", ".github/workflows/godot-ci.yml"]
+  pull_request:
+    paths: ["game/**", ".github/workflows/godot-ci.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: godot-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  project-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot 4.8 stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --fail --location --retry 3 "$URL" --output /tmp/godot.zip
+          mkdir -p "$RUNNER_TEMP/godot"
+          unzip -q /tmp/godot.zip -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_v*_linux.x86_64' -print -quit)"
+          test -n "$GODOT_BIN"
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --version
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+      - name: Import project and check main scene
+        run: |
+          "$GODOT_BIN" --headless --editor --path game --quit
+          "$GODOT_BIN" --headless --path game --quit
+      - name: Upload import cache if failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-import-diagnostics
+          path: game/.godot/
+          if-no-files-found: ignore
