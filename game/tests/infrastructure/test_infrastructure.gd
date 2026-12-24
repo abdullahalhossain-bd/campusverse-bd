@@ -22,6 +22,10 @@ static func run_all(t: DomainTestAssert) -> void:
 static func _test_res_path_rejected(t: DomainTestAssert) -> void:
 	var store := LocalSaveStore.new("res://forbidden_save.json")
 	t.assert_true(store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Writing to res:// is forbidden")
+	var absolute_store := LocalSaveStore.new("/tmp/campusverse-forbidden.json")
+	t.assert_true(absolute_store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Absolute paths are forbidden")
+	var traversal_store := LocalSaveStore.new("user://saves/../escape.json")
+	t.assert_true(traversal_store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Traversal paths are forbidden")
 
 
 static func _test_missing_save_and_round_trip(t: DomainTestAssert, base: String) -> void:
@@ -235,6 +239,21 @@ static func _test_campus_store_validation_and_crash_recovery(t: DomainTestAssert
 	# Clean startup recovery restores previous active package
 	t.assert_true(store.recover_interrupted_activation(cid).is_valid(), "Startup recovery restores interrupted campus package")
 	t.assert_true(FileAccess.file_exists("%s/scenes/campus_entry.tscn" % store.get_active_dir(cid)), "Previous known-good campus restored and intact")
+
+
+	# Initial installation interrupted before staging -> active promotion has no
+	# previous package to restore. Startup must surface this state, not claim success.
+	var first_install := InstalledCampusStore.new("%s/first_install_packages" % base)
+	var first_stage: String = first_install.get_staging_dir(cid)
+	DirAccess.make_dir_recursive_absolute("%s/scenes" % first_stage)
+	_write_raw("%s/scenes/campus_entry.tscn" % first_stage, scene_content)
+	first_install.inject_fail_stage = "after_backup_move"
+	var first_res: ValidationResult = first_install.activate_staged_package(valid_manifest)
+	t.assert_true(first_res.has_code("PACKAGE_INTERRUPTED_AFTER_BACKUP"), "Initial activation interruption is surfaced")
+	var first_recovery: ValidationResult = first_install.recover_interrupted_activation(cid)
+	t.assert_true(first_recovery.has_code("PACKAGE_RECOVERY_NO_PREVIOUS"), "Interrupted first install cannot report successful recovery")
+	t.assert_false(DirAccess.dir_exists_absolute(first_install.get_active_dir(cid)), "Interrupted first install has no false active package")
+	t.assert_true(DirAccess.dir_exists_absolute(first_stage), "Interrupted staging package is retained for retry")
 
 
 static func _write_raw(path: String, content: String) -> void:
