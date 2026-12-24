@@ -64,6 +64,7 @@ def read_glb(path: Path) -> dict[str, Any]:
             f"{path.name}: glTF asset.version must be '2.0'")
     for group in ("buffers", "images"):
         for item in document.get(group, []):
+            require(isinstance(item, dict), f"{path.name}: malformed {group} entry")
             uri = item.get("uri")
             require(uri is None or uri.startswith("data:"), f"{path.name}: external {group} URI is forbidden")
     return document
@@ -105,10 +106,11 @@ def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_right
                 f"{label}.id must be a stable lowercase identifier")
         require(aid not in ids, f"duplicate asset id: {aid}")
         ids.add(aid)
-        require(kind in TRIANGLE_BUDGETS, f"{label}.kind is unsupported")
+        require(isinstance(kind, str) and kind in TRIANGLE_BUDGETS, f"{label}.kind is unsupported")
+        require(isinstance(relative, str), f"{label}.file must be a string")
         require(relative not in paths, f"duplicate asset file: {relative}")
-        paths.add(relative)
         path = safe_asset_path(asset_root, relative)
+        paths.add(relative)
         require(path.stat().st_size <= MAX_FILE_BYTES, f"{relative}: exceeds {MAX_FILE_BYTES} byte file budget")
         digest = asset.get("sha256")
         require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
@@ -120,7 +122,7 @@ def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_right
             require(isinstance(source.get(field), str) and bool(source[field].strip()),
                     f"{label}.source.{field} is required")
         rights = source.get("rights_status")
-        require(rights in ALLOWED_RIGHTS, f"{label}.source.rights_status is invalid")
+        require(isinstance(rights, str) and rights in ALLOWED_RIGHTS, f"{label}.source.rights_status is invalid")
         require(allow_pending_rights or rights != "pending",
                 f"{relative}: rights status is pending; do not ship unapproved assets")
         tech = asset.get("technical")
@@ -135,7 +137,8 @@ def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_right
         lod = tech.get("lod_levels")
         require(isinstance(lod, int) and 0 <= lod <= MAX_LOD_LEVELS,
                 f"{label}.technical.lod_levels must be 0..{MAX_LOD_LEVELS}")
-        require(tech.get("collision") in ALLOWED_COLLISION, f"{label}.technical.collision is invalid")
+        collision = tech.get("collision")
+        require(isinstance(collision, str) and collision in ALLOWED_COLLISION, f"{label}.technical.collision is invalid")
         glb = read_glb(path)
         actual = triangle_count(glb, relative)
         require(actual > 0, f"{relative}: GLB contains no triangle geometry")
