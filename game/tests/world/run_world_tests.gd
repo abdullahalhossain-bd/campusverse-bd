@@ -2,10 +2,12 @@ extends SceneTree
 ## Headless test runner for CampusVerse BD 3D World & Environment tests.
 ## Run with: godot --headless --path game -s res://tests/world/run_world_tests.gd
 
+const WorldSuite = preload("res://tests/world/test_world.gd")
+
 
 func _initialize() -> void:
 	var t := DomainTestAssert.new()
-	TestWorld.run_all(t)
+	WorldSuite.run_all(t)
 
 	for msg: String in t.failures:
 		push_error(msg)
