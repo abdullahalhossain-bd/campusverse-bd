@@ -48,3 +48,11 @@ Task 11 (Inventory & Progression System) is implemented in this package with 11 
 - [x] Tests & CI: `game/tests/gameplay/inventory/run_inventory_progression_tests.gd` (11th suite in `.github/workflows/godot-ci.yml`)
 - [ ] Local Godot 4.8 / GitHub Actions runtime execution of Task 11 suite (pending local run or push to `main`).
 - [ ] Task 12 has **not** been started.
+
+### Task 11.1 — Main Playable Campus Integration
+- [x] `game/scenes/main.tscn` wired to `MainCampusController` (F5 single entry point).
+- [x] `Player.energy` + real `RESTORE_ENERGY` consumption wired in `UseInventoryItemUseCase`.
+- [x] World pickups, Rahim NPC + Library Quest, Academic attendance, Compass, dark-slate/gold Inventory overlay, and `LocalSaveStore` save/load connected.
+- [x] 12th CI suite added: `game/tests/gameplay/integration/run_main_campus_integration_tests.gd`.
+- [ ] Local Godot 4.8 F5 playtest & CI run pending on Windows/GitHub.
+- [ ] Task 12 has **not** been started.

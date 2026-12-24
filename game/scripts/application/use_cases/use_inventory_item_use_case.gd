@@ -28,12 +28,18 @@ func execute(
 		return UseCaseResult.from_validation(ValidationResult.fail("ITEM_NOT_USABLE", "usable", "Item '%s' cannot be used." % def.item_id))
 
 	var consumed: bool = false
+	var energy_restored: int = 0
 	if def.effect_kind == ItemDefinition.EffectKind.RESTORE_ENERGY:
+		if player != null and player.energy >= Player.MAX_ENERGY:
+			return UseCaseResult.from_validation(ValidationResult.fail("ENERGY_ALREADY_FULL", "energy", "Energy is already full."))
 		var rm_res: ValidationResult = slotted_inventory.remove_item(def.item_id, 1)
 		if not rm_res.is_valid():
 			return UseCaseResult.from_validation(rm_res)
 		consumed = true
 		if player != null:
+			var before: int = player.energy
+			player.restore_energy(def.effect_value)
+			energy_restored = player.energy - before
 			slotted_inventory.sync_to_domain_inventory(player.inventory)
 	elif def.effect_kind == ItemDefinition.EffectKind.QUEST_TRIGGER:
 		if _quest_bus != null:
@@ -46,4 +52,5 @@ func execute(
 		"effect_kind": int(def.effect_kind),
 		"effect_value": def.effect_value,
 		"consumed": consumed,
+		"energy_restored": energy_restored,
 	})

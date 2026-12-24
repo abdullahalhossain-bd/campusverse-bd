@@ -2,6 +2,8 @@ class_name Player
 extends RefCounted
 ## Domain entity for the player character. RPG XP is explicitly separate from academic GPA.
 
+const MAX_ENERGY: int = 100
+
 var id: String
 var display_name: String
 var active_campus_id: CampusId
@@ -9,6 +11,7 @@ var current_zone_id: String
 var avatar: AvatarConfig
 var inventory: Inventory
 var rpg_xp: int
+var energy: int
 
 
 func _init(
@@ -18,7 +21,8 @@ func _init(
 	p_current_zone_id: String = "",
 	p_avatar: AvatarConfig = null,
 	p_inventory: Inventory = null,
-	p_rpg_xp: int = 0
+	p_rpg_xp: int = 0,
+	p_energy: int = MAX_ENERGY
 ) -> void:
 	id = p_id.strip_edges()
 	display_name = p_display_name.strip_edges()
@@ -27,12 +31,27 @@ func _init(
 	avatar = p_avatar if p_avatar != null else AvatarConfig.new()
 	inventory = p_inventory if p_inventory != null else Inventory.new()
 	rpg_xp = maxi(0, p_rpg_xp)
+	energy = clampi(p_energy, 0, MAX_ENERGY)
 
 
 func add_rpg_xp(amount: int) -> ValidationResult:
 	if amount < 0:
 		return ValidationResult.fail("XP_NEGATIVE_DELTA", "amount", "Cannot add negative RPG XP.")
 	rpg_xp += amount
+	return ValidationResult.ok()
+
+
+func restore_energy(amount: int) -> ValidationResult:
+	if amount < 0:
+		return ValidationResult.fail("ENERGY_NEGATIVE_DELTA", "amount", "Cannot restore negative energy.")
+	energy = clampi(energy + amount, 0, MAX_ENERGY)
+	return ValidationResult.ok()
+
+
+func consume_energy(amount: int) -> ValidationResult:
+	if amount < 0:
+		return ValidationResult.fail("ENERGY_NEGATIVE_DELTA", "amount", "Cannot consume negative energy.")
+	energy = clampi(energy - amount, 0, MAX_ENERGY)
 	return ValidationResult.ok()
 
 
@@ -60,6 +79,8 @@ func validate() -> ValidationResult:
 		result.add_error("PLAYER_INVALID_ZONE", "current_zone_id", "Invalid current zone ID '%s'." % current_zone_id)
 	if rpg_xp < 0:
 		result.add_error("XP_INVALID", "rpg_xp", "RPG XP cannot be negative.")
+	if energy < 0 or energy > MAX_ENERGY:
+		result.add_error("ENERGY_INVALID", "energy", "Player energy must be between 0 and %d." % MAX_ENERGY)
 	if avatar != null:
 		result.merge(avatar.validate(), "avatar")
 	return result

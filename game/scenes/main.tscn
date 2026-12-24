@@ -1,3 +1,6 @@
-[gd_scene format=3 uid="uid://d4co467stcaw1"]
+[gd_scene load_steps=2 format=3 uid="uid://d4co467stcaw1"]
 
-[node name="CampusVerse" type="Node3D" unique_id=1294199123]
+[ext_resource type="Script" path="res://scripts/gameplay/main_campus_controller.gd" id="1_main"]
+
+[node name="CampusVerse" type="Node3D"]
+script = ExtResource("1_main")

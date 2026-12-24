@@ -66,6 +66,9 @@ jobs:
       - name: Run Inventory & Progression tests
         run: |
           "$GODOT_BIN" --headless --path game -s res://tests/gameplay/inventory/run_inventory_progression_tests.gd
+      - name: Run Main Campus Integration tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/gameplay/integration/run_main_campus_integration_tests.gd
       - name: Upload import cache if failed
         if: failure()
         uses: actions/upload-artifact@v4

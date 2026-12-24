@@ -33,3 +33,8 @@ Local saves include player/avatar configuration, campus/position, quests, relati
 - **Gameplay:** `WorldItemPickup` (`Area3D` reusable pickup, hides only after successful pickup, prevents duplicates).
 - **Infrastructure:** Backward-compatible v2 `"progression"` defaults in `SaveMigrator` plus `SaveSerializer.serialize_progression` / `deserialize_progression`.
 - **Presentation:** `InventoryProgressionOverlay` (translucent dark slate glass panel, gold/amber accents, Bangla/English `LocalizedText.resolve`, Use/Split/Drop/empty/feedback states) and `HudCompassWidget` (circular top-right N/E/S/W compass badge).
+
+## Task 11.1 — Main Playable Campus Integration
+- **Entry point:** `game/scenes/main.tscn` attaches `MainCampusController` (`game/scripts/gameplay/main_campus_controller.gd`), so pressing **F5** launches one cohesive playable graybox campus.
+- **Integrated systems:** `WorldRoot` + `GrayboxCampusFactory`, `GameplaySession` (player, third-person camera, touch controls), `NpcSpawnManager` (Rahim), `DialogueRuntime` + `QuestRuntimeCoordinator` (Library Quest), Academic Simulation (`AcademicCalendar`, `AcademicTimetableRuntime`, `ClassSessionRuntime`, `AttendanceManager`, `ExamRuntime`, `GradingProfile`), Task 11 Inventory & Progression (`ItemCatalog`, `SlottedInventory`, `PlayerProgression`, `WorldItemPickup`, `PickupWorldItemUseCase`, `UseInventoryItemUseCase`), `HudCompassWidget`, `InventoryProgressionOverlay`, and `LocalSaveStore` atomic persistence.
+- **Energy restoration:** `Player.energy` (`0..100`) and `restore_energy` / `consume_energy` added in Domain; `UseInventoryItemUseCase` now restores energy when drinking `cha_cup` and refuses to waste it when full (`ENERGY_ALREADY_FULL`).
