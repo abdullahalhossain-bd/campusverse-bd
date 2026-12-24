@@ -195,8 +195,9 @@ func _validate_quest_completion_entry(tx: Dictionary) -> ValidationResult:
 	for key: String in required_strings:
 		if str(tx.get(key, "")).strip_edges().is_empty():
 			return ValidationResult.fail("TX_JOURNAL_INVALID", key, "Transaction journal field '%s' is required." % key)
-	if typeof(tx.get("awarded_xp", null)) != TYPE_INT or int(tx["awarded_xp"]) < 0:
-		return ValidationResult.fail("TX_JOURNAL_INVALID", "awarded_xp", "Transaction XP must be a non-negative integer.")
+	var xp_value: Variant = tx.get("awarded_xp", null)
+	if (typeof(xp_value) != TYPE_INT and typeof(xp_value) != TYPE_FLOAT) or int(xp_value) < 0 or float(xp_value) != float(int(xp_value)):
+		return ValidationResult.fail("TX_JOURNAL_INVALID", "awarded_xp", "Transaction XP must be a non-negative whole number.")
 	if typeof(tx.get("player_snapshot", null)) != TYPE_DICTIONARY:
 		return ValidationResult.fail("TX_JOURNAL_INVALID", "player_snapshot", "Player snapshot is required.")
 	if typeof(tx.get("quest_snapshot", null)) != TYPE_DICTIONARY:
