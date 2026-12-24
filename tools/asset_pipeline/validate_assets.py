@@ -223,7 +223,14 @@ def validate_manifest(manifest_path: Path, asset_root: Path, allow_pending_right
         require(isinstance(tech, dict), f"{label}.technical must be an object")
         budgets = {"triangles": (1, TRIANGLE_BUDGETS[kind]), "max_texture_dimension": (0, MAX_TEXTURE_DIMENSION),
                    "lod_levels": (0, MAX_LOD_LEVELS), "material_count": (0, 128), "uv_sets": (0, 4)}
+        triangle_value = tech.get("triangles")
+        require(isinstance(triangle_value, int) and triangle_value > 0,
+                f"{label}.technical.triangles must be positive")
+        require(triangle_value <= TRIANGLE_BUDGETS[kind],
+                f"{relative}: triangle budget exceeded ({triangle_value} > {TRIANGLE_BUDGETS[kind]})")
         for field, (low, high) in budgets.items():
+            if field == "triangles":
+                continue
             value = tech.get(field)
             require(isinstance(value, int) and low <= value <= high,
                     f"{label}.technical.{field} must be {low}..{high}")

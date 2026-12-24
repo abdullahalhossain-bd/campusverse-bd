@@ -23,7 +23,7 @@ def make_glb():
     total = 12 + 8 + len(chunk) + 8 + len(binary)
     return (struct.pack("<4sII", b"glTF", 2, total)
             + struct.pack("<I4s", len(chunk), b"JSON") + chunk
-            + struct.pack("<I4s", len(binary), b"BIN\\x00") + binary)
+            + struct.pack("<I4s", len(binary), bytes((66, 73, 78, 0))) + binary)
 
 class AssetPipelineTests(unittest.TestCase):
     def setUp(self):
@@ -101,7 +101,7 @@ class AssetPipelineTests(unittest.TestCase):
             validate_manifest(self.manifest_path, self.root)
 
     def test_embedded_png_dimensions_and_materials_are_measured(self):
-        png = b"\\x89PNG\\r\\n\\x1a\\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 4, 2) + bytes(5)
+        png = bytes.fromhex("89504e470d0a1a0a") + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 4, 2) + bytes(5)
         png += struct.pack(">I", 0) + b"IEND"
         doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(png)}],
                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(png)}],
