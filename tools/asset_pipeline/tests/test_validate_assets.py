@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from validate_assets import AssetValidationError, validate_manifest
+from tools.asset_pipeline.validate_assets import AssetValidationError, validate_manifest
 
 def make_glb():
     doc = {
