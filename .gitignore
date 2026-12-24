@@ -1,0 +1,41 @@
+# Godot generated files
+.godot/
+.import/
+export.cfg
+export_presets.cfg
+
+# Exported builds
+/build/
+/dist/
+/exports/
+*.apk
+*.aab
+*.ipa
+*.exe
+*.app
+*.pck
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Blender temporary files
+*.blend1
+*.blend2
+*.tmp
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+
+# Logs
+*.log
