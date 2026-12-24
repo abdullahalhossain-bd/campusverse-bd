@@ -17,17 +17,24 @@ func _init(p_max_backups: int = 2) -> void:
 
 
 static func is_allowed_write_path(target_path: String) -> bool:
-	var trimmed: String = target_path.strip_edges()
-	if trimmed.is_empty():
+	var normalized: String = target_path.strip_edges().replace("\\", "/")
+	if not normalized.begins_with("user://"):
 		return false
-	if trimmed.begins_with("res://"):
+	var relative: String = normalized.trim_prefix("user://")
+	if relative.is_empty() or relative.begins_with("/"):
 		return false
+	for segment: String in relative.split("/"):
+		if segment == ".." or segment == "." or segment.is_empty():
+			return false
 	return true
+
+
+
 
 
 func write_text_recoverable(target_path: String, content: String) -> ValidationResult:
 	if not is_allowed_write_path(target_path):
-		return ValidationResult.fail("SAVE_FORBIDDEN_PATH", "target_path", "Refusing to write to forbidden path '%s'." % target_path)
+		return ValidationResult.fail("SAVE_FORBIDDEN_PATH", "target_path", "Only normalized user:// paths are writable: '%s'." % target_path)
 
 	var parent_dir: String = target_path.get_base_dir()
 	if not parent_dir.is_empty():
@@ -36,7 +43,6 @@ func write_text_recoverable(target_path: String, content: String) -> ValidationR
 			return ValidationResult.fail("SAVE_DIR_CREATE_FAILED", parent_dir, "Could not create save directory (err=%d)." % mkdir_err)
 
 	var tmp_path: String = target_path + ".tmp"
-
 	if inject_fail_stage == "write_tmp":
 		inject_fail_stage = ""
 		return ValidationResult.fail("SAVE_TEMP_WRITE_FAILED", "tmp_path", "Simulated temp file write failure.")
@@ -54,9 +60,7 @@ func write_text_recoverable(target_path: String, content: String) -> ValidationR
 	if inject_fail_stage == "verify_tmp":
 		inject_fail_stage = ""
 		return ValidationResult.fail("SAVE_TEMP_VERIFY_FAILED", "tmp_path", "Simulated temp file verification failure.")
-
-	var verify_text: String = FileAccess.get_file_as_string(tmp_path)
-	if verify_text != content:
+	if FileAccess.get_file_as_string(tmp_path) != content:
 		return ValidationResult.fail("SAVE_TEMP_VERIFY_FAILED", "tmp_path", "Temp file verification mismatch.")
 
 	if inject_fail_stage == "rotate_backup":
@@ -68,30 +72,38 @@ func write_text_recoverable(target_path: String, content: String) -> ValidationR
 		var rotate_res: ValidationResult = _rotate_backups(target_path)
 		if not rotate_res.is_valid():
 			return rotate_res
-		var bak1_check: String = "%s.bak.1" % target_path
-		if not FileAccess.file_exists(bak1_check) or FileAccess.get_file_as_string(bak1_check) != FileAccess.get_file_as_string(target_path):
-			return ValidationResult.fail("SAVE_BACKUP_VERIFY_FAILED", bak1_check, "Backup verification failed before primary replacement.")
+		var bak1: String = target_path + ".bak.1"
+		if not FileAccess.file_exists(bak1) or FileAccess.get_file_as_string(bak1) != FileAccess.get_file_as_string(target_path):
+			return ValidationResult.fail("SAVE_BACKUP_VERIFY_FAILED", bak1, "Verified primary backup is required before replacement.")
 
-	if inject_fail_stage == "rename_tmp":
-		inject_fail_stage = ""
-		return ValidationResult.fail("SAVE_PROMOTE_FAILED", "target_path", "Simulated temp promotion failure.")
-
-	# Replace primary only after a verified .bak.1 exists.
+	# The previous primary is now safely represented by .bak.1. If the process dies
+	# after removal but before promotion, startup reads that backup as the save.
 	if had_primary:
 		var remove_err: Error = DirAccess.remove_absolute(target_path)
 		if remove_err != OK:
-			return ValidationResult.fail("SAVE_REPLACE_FAILED", "target_path", "Could not remove old target before promotion (err=%d)." % remove_err)
+			return ValidationResult.fail("SAVE_REPLACE_FAILED", "target_path", "Could not remove old target (err=%d)." % remove_err)
+
+	if inject_fail_stage == "rename_tmp":
+		inject_fail_stage = ""
+		return ValidationResult.fail("SAVE_PROMOTE_INTERRUPTED", "target_path", "Simulated interruption after old primary removal and before temp promotion.")
+	if inject_fail_stage == "restore_backup":
+		return _restore_primary_from_backup(target_path, ERR_FILE_CANT_WRITE)
 
 	var rename_err: Error = DirAccess.rename_absolute(tmp_path, target_path)
 	if rename_err != OK:
 		return _restore_primary_from_backup(target_path, rename_err)
 
-	if inject_fail_stage == "restore_backup":
-		inject_fail_stage = ""
-		# Simulate post-promotion failure requiring backup restoration check.
-		return ValidationResult.fail("SAVE_RECOVERY_FAILED", target_path, "Simulated backup restoration failure.")
-
+	if FileAccess.get_file_as_string(target_path) != content:
+		var verify_result := ValidationResult.new()
+		verify_result.add_error("SAVE_PROMOTED_VERIFY_FAILED", target_path, "Promoted save failed read-back verification.")
+		if had_primary:
+			var restore_result: ValidationResult = _restore_primary_from_backup(target_path, ERR_FILE_CORRUPT)
+			verify_result.merge(restore_result, "restore")
+		return verify_result
 	return ValidationResult.ok()
+
+
+
 
 
 func read_candidates(target_path: String) -> Array[String]:
@@ -108,15 +120,39 @@ func read_candidates(target_path: String) -> Array[String]:
 
 func _restore_primary_from_backup(target_path: String, cause_err: Error) -> ValidationResult:
 	var result := ValidationResult.new()
-	result.add_error("SAVE_PROMOTE_FAILED", "target_path", "Could not rename temp file into place (err=%d)." % cause_err)
-	var bak1: String = "%s.bak.1" % target_path
+	result.add_error("SAVE_PROMOTE_FAILED", "target_path", "Could not promote temp file (err=%d)." % cause_err)
+	var bak1: String = target_path + ".bak.1"
 	if not FileAccess.file_exists(bak1):
-		result.add_error("SAVE_RECOVERY_FAILED", bak1, "No primary backup available to restore target.")
+		result.add_error("SAVE_RECOVERY_FAILED", bak1, "No verified primary backup is available.")
 		return result
-	var restore_err: Error = DirAccess.copy_absolute(bak1, target_path)
-	if restore_err != OK:
-		result.add_error("SAVE_RECOVERY_FAILED", target_path, "Failed restoring primary from backup (err=%d)." % restore_err)
+	if inject_fail_stage == "restore_backup":
+		inject_fail_stage = ""
+		result.add_error("SAVE_RECOVERY_FAILED", target_path, "Injected backup restoration failure.")
+		return result
+	var restore_tmp: String = target_path + ".restore.tmp"
+	if FileAccess.file_exists(restore_tmp):
+		var old_tmp_err: Error = DirAccess.remove_absolute(restore_tmp)
+		if old_tmp_err != OK:
+			result.add_error("SAVE_RECOVERY_FAILED", restore_tmp, "Could not remove stale restore temp (err=%d)." % old_tmp_err)
+			return result
+	var copy_err: Error = DirAccess.copy_absolute(bak1, restore_tmp)
+	if copy_err != OK:
+		result.add_error("SAVE_RECOVERY_FAILED", restore_tmp, "Failed copying backup to restore temp (err=%d)." % copy_err)
+		return result
+	var backup_text: String = FileAccess.get_file_as_string(bak1)
+	if FileAccess.get_file_as_string(restore_tmp) != backup_text:
+		result.add_error("SAVE_RECOVERY_FAILED", restore_tmp, "Restored temp did not match verified backup.")
+		return result
+	var promote_restore_err: Error = DirAccess.rename_absolute(restore_tmp, target_path)
+	if promote_restore_err != OK:
+		result.add_error("SAVE_RECOVERY_FAILED", target_path, "Failed promoting restored backup (err=%d)." % promote_restore_err)
+		return result
+	if FileAccess.get_file_as_string(target_path) != backup_text:
+		result.add_error("SAVE_RECOVERY_FAILED", target_path, "Restored primary verification mismatch.")
 	return result
+
+
+
 
 
 func _rotate_backups(target_path: String) -> ValidationResult:

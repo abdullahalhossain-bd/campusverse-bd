@@ -1,0 +1,15 @@
+extends SceneTree
+## Headless test runner for CampusVerse BD Gameplay Layer tests.
+## Run with: godot --headless --path game -s res://tests/gameplay/run_gameplay_tests.gd
+
+
+func _initialize() -> void:
+	var t := DomainTestAssert.new()
+	TestGameplay.run_all(t)
+
+	for msg: String in t.failures:
+		push_error(msg)
+		print(msg)
+
+	print("Gameplay tests finished: %d passed, %d failed." % [t.passed, t.failed])
+	quit(0 if t.failed == 0 else 1)

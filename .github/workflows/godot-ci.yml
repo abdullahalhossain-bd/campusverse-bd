@@ -42,6 +42,27 @@ jobs:
       - name: Run Infrastructure Layer tests
         run: |
           "$GODOT_BIN" --headless --path game -s res://tests/infrastructure/run_infrastructure_tests.gd
+      - name: Run Content Runtime Layer tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/content_runtime/run_content_runtime_tests.gd
+      - name: Run Presentation Layer tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/presentation/run_presentation_tests.gd
+      - name: Run World & Environment tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/world/run_world_tests.gd
+      - name: Run Gameplay Layer tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/gameplay/run_gameplay_tests.gd
+      - name: Run NPC System & AI tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/gameplay/npc/run_npc_tests.gd
+      - name: Run Dialogue, Quest & Demo tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/gameplay/dialogue/run_dialogue_quest_tests.gd
+      - name: Run Academic Simulation tests
+        run: |
+          "$GODOT_BIN" --headless --path game -s res://tests/gameplay/academics/run_academics_sim_tests.gd
       - name: Upload import cache if failed
         if: failure()
         uses: actions/upload-artifact@v4

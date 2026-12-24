@@ -2,35 +2,39 @@
 
 Last updated: 2026-12-24
 
-## Repository groundwork
+## Completed layers
 - [x] Product, architecture, roadmap and preliminary audit docs.
 - [x] Godot 4.8 stable baseline recorded.
 - [x] Minimal Godot project bootstrap and empty main scene.
-- [x] Git ignore and attributes.
-- [x] Android setup guide and official references.
-- [x] GitHub Actions workflow configured for import, main-scene smoke run, Domain, Application, and Infrastructure tests.
-- [x] Dependency register and package security draft.
-- [x] Campus, API, validator, admin, tools and infrastructure boundaries.
-- [x] Task 01 — Domain Layer foundation (`game/scripts/domain/`) and tests (`game/tests/domain/`).
-- [x] Task 02 — Application Layer foundation (`game/scripts/application/`), repository contracts, 4 initial use cases, and tests (`game/tests/application/`).
-- [x] Task 03 — Infrastructure Layer foundation (`game/scripts/infrastructure/`), versioned save system, `InstalledCampusStore`, and tests (`game/tests/infrastructure/`).
-- [x] Task 03 Corrective Patch — Journaled `QuestCompletionTransaction` + startup recovery, checked rollback failures in `CompleteQuestUseCase`, full `DirAccess`/`FileAccess` error checking in `AtomicFileStore` and `InstalledCampusStore`, and startup crash recovery for interrupted campus package activation.
+- [x] Task 01 — Domain Layer foundation (`game/scripts/domain/`).
+- [x] Task 02 — Application Layer foundation (`game/scripts/application/`).
+- [x] Task 03 + Corrective Patch — Infrastructure Layer (`game/scripts/infrastructure/`).
+- [x] Task 04 — Campus Content Runtime & Package Loader (`game/scripts/content_runtime/`).
+- [x] Task 05 — Presentation Architecture & UI Foundation (`game/scripts/presentation/`).
+- [x] Task 06 — 3D World & Environment Foundation (`game/scripts/world/`).
+- [x] Task 07 — Player Controller, Third-Person Camera & Android Touch Controls (`game/scripts/gameplay/`).
+- [x] Task 08 — NPC System & AI Foundation (`game/scripts/gameplay/npc/`).
+- [x] Task 09 — Dialogue & Quest Runtime + Playable "First Day at College" Demo (`game/scripts/gameplay/dialogue/`, `quests/`, `demo/`).
+- [x] Task 10 — College Academic Life Simulation + Playable "First Academic Day" Demo (`game/scripts/gameplay/academics/`, `game/scenes/gameplay/demo/first_academic_day_demo.tscn`, `AcademicHudOverlay`).
 
-## CI verification vs. local / device verification
-- [x] **Task 03 baseline CI (Run #5):** Passed on GitHub Actions (`250155e431d6082c8d9182245e1b91e581cb591e`).
-- [ ] **Task 03 Corrective Patch CI:** Pending push to GitHub (Godot 4.8 binary unavailable in creation sandbox; static validation only here).
-- [ ] Godot 4.8 editor import checked locally.
+## Verification matrix
+
+### Local Godot 4.8 verification (user-reported)
+- [x] Domain tests: **83 passed, 0 failed**
+- [x] Application tests: **36 passed, 0 failed**
+- [x] Infrastructure tests: **61 passed, 0 failed**
+- [x] Main scene launched successfully (`CampusVerse BD (DEBUG)`).
+- [ ] Content Runtime, Presentation, World, Gameplay, NPC, Dialogue/Quest, and Academic Simulation tests: pending local/CI execution.
+
+### GitHub Actions CI verification
+- [x] Task 03 baseline (Run #5) passed on `250155e431d6082c8d9182245e1b91e581cb591e`.
+- [ ] Task 04–10 CI run: pending push to `main`.
+
+### Android / Device verification
 - [ ] Android SDK configured and APK/AAB exported.
-- [ ] Physical Android device smoke test (incl. real filesystem rename/recovery behavior).
-- [ ] Compatibility vs Mobile renderer benchmark.
+- [ ] Physical Android device smoke test, academic UI layout & renderer benchmark.
 - [ ] PCK vs GLB + JSON package proof (ADR 0002 undecided).
-- [ ] Third-party repository integrated or Android-tested.
-- [ ] CMS/API/storage selected or deployed.
+- [ ] Licensed Bangla font asset review and integration.
 
-## Next tasks for the game developer
-1. Push Task 03 Corrective Patch to `main` and confirm all 5 GitHub Actions steps pass on Godot 4.8 stable.
-2. Open `game/` locally in Godot 4.8 stable Standard to verify clean import.
-3. Proceed to Task 04 only after CI passes and you approve.
-
-## Collaboration boundary
-This corrective patch updates only transaction/recovery reliability across Application contracts and Infrastructure persistence/campus storage, plus tests and docs. It intentionally does not start Task 04 or implement UI, gameplay, movement, camera, NPC AI, or backend services.
+## Next tasks
+Tasks 05–11 are proceeding sequentially ahead of the combined comprehensive review after Task 11. Next: **Task 11** upon your go-ahead.

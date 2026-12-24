@@ -22,6 +22,10 @@ static func run_all(t: DomainTestAssert) -> void:
 static func _test_res_path_rejected(t: DomainTestAssert) -> void:
 	var store := LocalSaveStore.new("res://forbidden_save.json")
 	t.assert_true(store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Writing to res:// is forbidden")
+	var absolute_store := LocalSaveStore.new("/tmp/campusverse-forbidden.json")
+	t.assert_true(absolute_store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Absolute paths are forbidden")
+	var traversal_store := LocalSaveStore.new("user://saves/../escape.json")
+	t.assert_true(traversal_store.persist().has_code("SAVE_FORBIDDEN_PATH"), "Traversal paths are forbidden")
 
 
 static func _test_missing_save_and_round_trip(t: DomainTestAssert, base: String) -> void:
@@ -107,6 +111,23 @@ static func _test_interrupted_write_and_rotation_failures(t: DomainTestAssert, b
 	t.assert_true(check.load_document().is_valid(), "Previous intact save readable after write/rotate/rename failures")
 	t.assert_eq(FileSystemPlayerRepository.new(check).find_by_id("player_01").rpg_xp, 0, "XP unchanged after failed saves")
 
+	# A crash after primary removal must load the verified backup.
+	t.assert_true(check.loaded_from_backup, "Backup source is reported when primary is missing")
+
+	var restore_path: String = "%s/restore_failure.json" % base
+	var restore_fs := AtomicFileStore.new(2)
+	var restore_store := LocalSaveStore.new(restore_path, restore_fs)
+	var restore_player := Player.new("restore_player", "Rafi", CampusId.hatem_ali_college(), "main_gate")
+	t.assert_true(FileSystemPlayerRepository.new(restore_store).save(restore_player).is_valid(), "Restore test initial save succeeds")
+	restore_player.add_rpg_xp(25)
+	restore_fs.inject_fail_stage = "restore_backup"
+	var restore_failure: ValidationResult = FileSystemPlayerRepository.new(restore_store).save(restore_player)
+	t.assert_true(restore_failure.has_code("SAVE_RECOVERY_FAILED"), "Backup restore failure is surfaced")
+	var restore_reload := LocalSaveStore.new(restore_path)
+	t.assert_true(restore_reload.load_document().is_valid(), "Backup remains loadable after restore failure")
+	t.assert_true(restore_reload.loaded_from_backup, "Restore failure reload uses backup")
+	t.assert_eq(FileSystemPlayerRepository.new(restore_reload).find_by_id("restore_player").rpg_xp, 0, "Restore failure does not lose previous save")
+
 
 static func _test_repositories_and_duplicate_reward_after_reload(t: DomainTestAssert, base: String) -> void:
 	var path: String = "%s/quests_reload.json" % base
@@ -185,6 +206,21 @@ static func _test_journaled_quest_transaction_crash_recovery(t: DomainTestAssert
 	t.assert_true(retry.has_error_code("QUEST_ALREADY_COMPLETED"), "Retry blocked after recovery")
 	t.assert_eq(FileSystemPlayerRepository.new(recovered).find_by_id("player_01").rpg_xp, 300, "XP not duplicated on retry")
 
+	# A failed final commit write is reconciled from the durable journal.
+	var retry_path: String = "%s/tx_commit_failure.json" % base
+	var retry_store := LocalSaveStore.new(retry_path)
+	var retry_player_repo := FileSystemPlayerRepository.new(retry_store)
+	var retry_quest_repo := FileSystemQuestRepository.new(retry_store)
+	var retry_cid: CampusId = CampusId.hatem_ali_college()
+	retry_player_repo.save(Player.new("player_commit", "Rafi", retry_cid, "main_gate"))
+	var retry_obj := QuestObjective.new("obj_commit", LocalizedText.new("Attend class"), 1, 1)
+	retry_quest_repo.save(Quest.new("quest_commit", retry_cid, LocalizedText.new("Class"), DomainEnums.QuestState.ACTIVE, [] as Array[String], [retry_obj] as Array[QuestObjective], 125))
+	retry_store.inject_tx_fail_stage = "commit_persist"
+	var commit_result := CompleteQuestUseCase.new(retry_player_repo, retry_quest_repo, FileSystemQuestCompletionTransaction.new(retry_store)).execute("player_commit", "quest_commit")
+	t.assert_true(commit_result.success, "Commit write failure is reconciled through journal replay")
+	t.assert_eq(retry_player_repo.find_by_id("player_commit").rpg_xp, 125, "Reconciled transaction grants XP once")
+	t.assert_true(retry_quest_repo.get_completed_quest_ids("player_commit", retry_cid).has("quest_commit"), "Reconciled transaction records completed quest")
+
 
 static func _test_campus_store_validation_and_crash_recovery(t: DomainTestAssert, base: String) -> void:
 	var store := InstalledCampusStore.new("%s/packages" % base)
@@ -235,6 +271,21 @@ static func _test_campus_store_validation_and_crash_recovery(t: DomainTestAssert
 	# Clean startup recovery restores previous active package
 	t.assert_true(store.recover_interrupted_activation(cid).is_valid(), "Startup recovery restores interrupted campus package")
 	t.assert_true(FileAccess.file_exists("%s/scenes/campus_entry.tscn" % store.get_active_dir(cid)), "Previous known-good campus restored and intact")
+
+
+	# Initial installation interrupted before staging -> active promotion has no
+	# previous package to restore. Startup must surface this state, not claim success.
+	var first_install := InstalledCampusStore.new("%s/first_install_packages" % base)
+	var first_stage: String = first_install.get_staging_dir(cid)
+	DirAccess.make_dir_recursive_absolute("%s/scenes" % first_stage)
+	_write_raw("%s/scenes/campus_entry.tscn" % first_stage, scene_content)
+	first_install.inject_fail_stage = "after_backup_move"
+	var first_res: ValidationResult = first_install.activate_staged_package(valid_manifest)
+	t.assert_true(first_res.has_code("PACKAGE_INTERRUPTED_AFTER_BACKUP"), "Initial activation interruption is surfaced")
+	var first_recovery: ValidationResult = first_install.recover_interrupted_activation(cid)
+	t.assert_true(first_recovery.has_code("PACKAGE_RECOVERY_NO_PREVIOUS"), "Interrupted first install cannot report successful recovery")
+	t.assert_false(DirAccess.dir_exists_absolute(first_install.get_active_dir(cid)), "Interrupted first install has no false active package")
+	t.assert_true(DirAccess.dir_exists_absolute(first_stage), "Interrupted staging package is retained for retry")
 
 
 static func _write_raw(path: String, content: String) -> void:
