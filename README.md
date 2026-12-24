@@ -22,7 +22,7 @@ A multi-campus, Android-first 3D college-life simulator set in Bangladesh.
 
 ## Planned stack
 
-- Game: Godot 4.x / GDScript (exact patch version to be pinned after Android proof-of-concept).
+- Game: Godot 4.8 stable / GDScript for the initial prototype; GL Compatibility is provisional pending physical-device benchmarks.
 - 3D authoring: Blender; runtime interchange: glTF/GLB where appropriate.
 - Admin CMS candidate: Directus (pending license, deployment and workflow validation).
 - API: dedicated game-facing service.
@@ -45,7 +45,7 @@ docs/                 Architecture, ADRs, API and roadmap
 
 ## Current status
 
-This repository is being initialized. No game code or third-party dependency is approved for production yet.
+Repository bootstrap is in place. Godot 4.8 headless project import/run smoke CI has passed. Android export and physical-device validation are still pending. No third-party runtime dependency is approved for production yet.
 
 See:
 - [Architecture](docs/ARCHITECTURE.md)
