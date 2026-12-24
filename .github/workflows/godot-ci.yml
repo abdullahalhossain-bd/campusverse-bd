@@ -2,7 +2,7 @@ name: Godot CI
 on:
   push:
     branches: [main]
-    paths: ["game/**", ".github/workflows/godot-ci.yml"]
+    paths: ["game/**", "tools/**", "campus-content/**", ".github/workflows/godot-ci.yml"]
   pull_request:
     paths: ["game/**", ".github/workflows/godot-ci.yml"]
   workflow_dispatch:
@@ -76,3 +76,15 @@ jobs:
           name: godot-import-diagnostics
           path: game/.godot/
           if-no-files-found: ignore
+
+  asset-pipeline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run asset pipeline unit tests
+        run: python -m unittest discover -s tools/asset_pipeline/tests -v
+      - name: Validate Hatem Ali campus asset manifest
+        run: python tools/asset_pipeline/validate_assets.py --manifest campus-content/hatem_ali_college/asset_manifest.json
