@@ -89,5 +89,16 @@ class AssetPipelineTests(unittest.TestCase):
         self.write_manifest()
         self.assertTrue(any(x.startswith("WARN:") for x in validate_manifest(self.manifest_path, self.root)))
 
+    def test_malformed_field_types_fail_cleanly(self):
+        self.manifest["assets"][0]["kind"] = []
+        self.write_manifest()
+        with self.assertRaisesRegex(AssetValidationError, "kind is unsupported"):
+            validate_manifest(self.manifest_path, self.root)
+        self.manifest["assets"][0]["kind"] = "building"
+        self.manifest["assets"][0]["file"] = []
+        self.write_manifest()
+        with self.assertRaisesRegex(AssetValidationError, "file must be a string"):
+            validate_manifest(self.manifest_path, self.root)
+
 if __name__ == "__main__":
     unittest.main()
