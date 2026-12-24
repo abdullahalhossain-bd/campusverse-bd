@@ -3,13 +3,13 @@
 ## Runtime layers
 
 1. **Presentation** — Godot scenes/UI: menus, HUD, touch controls, dialogue, quest journal. Displays state and forwards user intent; never writes saves or calls HTTP directly.
-2. **Application** — use cases such as EnterCampus, InteractWithNpc, ChooseDialogue, CompleteQuest, DownloadCampus and LoadGame. Coordinates domain operations and repositories.
-3. **Domain** — rules and models: Player, Campus, NPC, Dialogue, Quest, Timetable, Attendance, Subject, Exam, GPA, Inventory, Relationship and WorldClock. Must not depend on UI, HTTP, CMS SDKs or Android APIs.
+2. **Application** — use cases (`game/scripts/application/`): `EnterCampusUseCase`, `InteractWithNpcUseCase`, `ChooseDialogueUseCase`, and `CompleteQuestUseCase`. Coordinates domain operations through `RefCounted` repository contracts (`CampusRepository`, `PlayerRepository`, `NpcRepository`, `QuestRepository`, `DialogueRepository`) and returns structured `UseCaseResult` objects.
+3. **Domain** — rules and models (`game/scripts/domain/`): Player, Campus, NPC, Dialogue, Quest, Timetable, Attendance, Subject, Exam, GPA, Inventory, Relationship and WorldClock. Must not depend on UI, HTTP, CMS SDKs or Android APIs.
 4. **Infrastructure** — local save storage, remote API client, package cache, catalog repository and download implementation.
 5. **Content Runtime** — validates manifests/data, resolves assets, loads campus scenes, spawns NPCs and schedules.
 6. **Platform Adapters** — Android file/photo picker, permissions, safe areas, vibration, audio focus and device capability adapters.
 
-Dependency direction: Presentation → Application → Domain. Application depends on repository interfaces; Infrastructure implements them. Content Runtime and Platform Adapters implement application-facing interfaces. No circular dependencies.
+Dependency direction: Presentation → Application → Domain. Application depends on repository contracts (`RefCounted` base classes in `game/scripts/application/contracts/`); Infrastructure and Content Runtime implement them. Platform Adapters implement application-facing interfaces. No circular dependencies.
 
 ## Cloud layers
 

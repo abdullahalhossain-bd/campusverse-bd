@@ -26,12 +26,20 @@ static func _test_subject_and_timetable(t: DomainTestAssert) -> void:
 
 static func _test_attendance(t: DomainTestAssert) -> void:
 	var rec := AttendanceRecord.new("subj_ict", 10, 7)
+	t.assert_true(rec.validate().is_valid(), "Valid attendance record passes")
 	t.assert_approx(rec.get_percentage(), 70.0, 0.01, "Attendance percentage is 70%")
 	t.assert_false(rec.meets_threshold(75.0), "70% below 75% threshold")
-	rec.record_session(true)
-	rec.record_session(true)
+	t.assert_true(rec.record_session(true).is_valid(), "Recording attended session succeeds")
+	t.assert_true(rec.record_session(true).is_valid(), "Recording second attended session succeeds")
 	t.assert_approx(rec.get_percentage(), 75.0, 0.01, "9/12 attendance is 75%")
 	t.assert_true(rec.meets_threshold(75.0), "75% meets 75% threshold")
+
+	# Regression tests: invalid constructor inputs must be caught by validate()
+	var neg_total := AttendanceRecord.new("subj_ict", -3, 0)
+	t.assert_true(neg_total.validate().has_code("ATTENDANCE_INVALID_TOTAL"), "Negative total_classes caught by validate()")
+	var over_attended := AttendanceRecord.new("subj_ict", 5, 8)
+	t.assert_true(over_attended.validate().has_code("ATTENDANCE_INVALID_ATTENDED"), "attended_classes > total_classes caught by validate()")
+	t.assert_false(over_attended.record_session(true).is_valid(), "Recording session on invalid record rejected")
 
 
 static func _test_exam_and_gpa(t: DomainTestAssert) -> void:
@@ -44,3 +52,4 @@ static func _test_exam_and_gpa(t: DomainTestAssert) -> void:
 	var credits: Dictionary = {"subj_ict": 3.0, "subj_eng": 1.0}
 	var gpa: float = GpaCalculator.compute_weighted_gpa([e1, e2] as Array[ExamResult], credits)
 	t.assert_approx(gpa, 4.75, 0.001, "Weighted GPA is (5*3 + 4*1)/4 = 4.75")
+	t.assert_approx(GpaCalculator.compute_weighted_gpa([] as Array[ExamResult], credits), 0.0, 0.001, "Empty exam list yields 0.0 GPA")
