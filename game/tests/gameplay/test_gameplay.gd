@@ -11,6 +11,7 @@ static func run_all(t: DomainTestAssert) -> void:
 	_test_input_cancellation_and_disabled_state(t)
 	_test_animation_hook_transitions(t)
 	_test_camera_follow_pitch_and_collision(t)
+	_test_camera_follow_inside_tree(t)
 	_test_touch_controls_joystick_math(t)
 	_test_world_spawn_integration_and_cleanup(t)
 
@@ -188,10 +189,10 @@ static func _test_camera_follow_pitch_and_collision(t: DomainTestAssert) -> void
 	var clear_hit: float = rig.resolve_collision_distance(1.0, 6.0)
 	t.assert_true(absf(clear_hit - (6.0 - 0.25)) < 0.001, "Hit at full distance pulls in by margin")
 
-	# Follow smoothing tracks moved target
+	# Detached rigs use local transforms and can still follow detached targets.
 	target.position = Vector3(10.0, 0.0, 0.0)
 	rig.step_follow(0.1)
-	t.assert_true(rig.global_position.x > 0.0 and rig.global_position.x < 10.0, "Camera smoothly follows target")
+	t.assert_true(rig.position.x > 0.0 and rig.position.x < 10.0, "Camera smoothly follows detached target")
 
 	# Repeated initialization & cleanup
 	t.assert_true(rig.initialize(target, cfg).is_valid(), "Camera rig re-initializes cleanly")
@@ -199,6 +200,31 @@ static func _test_camera_follow_pitch_and_collision(t: DomainTestAssert) -> void
 	rig.cleanup()
 	t.assert_eq(rig.status, ThirdPersonCameraRig.Status.DISPOSED, "Camera rig status DISPOSED after cleanup")
 	t.assert_eq(rig.get_child_count(), 0, "Camera child freed on cleanup")
+	rig.free()
+	target.free()
+
+
+static func _test_camera_follow_inside_tree(t: DomainTestAssert) -> void:
+	var scene_tree := Engine.get_main_loop() as SceneTree
+	t.assert_true(scene_tree != null, "Gameplay camera tests run under SceneTree")
+	if scene_tree == null:
+		return
+
+	var target := Node3D.new()
+	target.name = "CameraTestTarget"
+	var rig := ThirdPersonCameraRig.new()
+	rig.name = "CameraTestRig"
+	scene_tree.root.add_child(target)
+	scene_tree.root.add_child(rig)
+
+	t.assert_true(rig.initialize(target, ThirdPersonCameraConfig.new()).is_valid(), "In-tree camera rig initializes")
+	target.position.x = 10.0
+	rig.step_follow(0.1)
+	t.assert_true(rig.global_position.x > 0.0 and rig.global_position.x < 10.0, "In-tree camera smoothly follows target")
+
+	rig.cleanup()
+	scene_tree.root.remove_child(rig)
+	scene_tree.root.remove_child(target)
 	rig.free()
 	target.free()
 
