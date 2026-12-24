@@ -23,6 +23,8 @@ static func create_empty_document() -> Dictionary:
 			"language": "en",
 		},
 		"installed_campus_versions": {},
+		"pending_transactions": [],
+		"applied_tx_ids": [],
 	}
 
 
@@ -57,6 +59,12 @@ static func migrate_to_current(raw: Dictionary) -> Dictionary:
 	if version == 1:
 		data = _migrate_v1_to_v2(data)
 		version = 2
+	else:
+		# Ensure journal fields exist on v2 documents created prior to the corrective patch.
+		if not data.has("pending_transactions"):
+			data["pending_transactions"] = []
+		if not data.has("applied_tx_ids"):
+			data["applied_tx_ids"] = []
 
 	if version != CURRENT_SCHEMA_VERSION:
 		return {
@@ -96,4 +104,8 @@ static func _migrate_v1_to_v2(v1: Dictionary) -> Dictionary:
 		v2["settings"] = {"language": "en"}
 	if not v2.has("installed_campus_versions"):
 		v2["installed_campus_versions"] = {}
+	if not v2.has("pending_transactions"):
+		v2["pending_transactions"] = []
+	if not v2.has("applied_tx_ids"):
+		v2["applied_tx_ids"] = []
 	return v2

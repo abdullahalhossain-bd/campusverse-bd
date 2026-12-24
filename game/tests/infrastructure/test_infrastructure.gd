@@ -11,9 +11,10 @@ static func run_all(t: DomainTestAssert) -> void:
 	_test_missing_save_and_round_trip(t, base)
 	_test_migrations_and_future_version(t, base)
 	_test_corrupted_save_and_backup_recovery(t, base)
-	_test_interrupted_write_recovery(t, base)
+	_test_interrupted_write_and_rotation_failures(t, base)
 	_test_repositories_and_duplicate_reward_after_reload(t, base)
-	_test_campus_store_validation_and_rollback(t, base)
+	_test_journaled_quest_transaction_crash_recovery(t, base)
+	_test_campus_store_validation_and_crash_recovery(t, base)
 
 	_cleanup_dir(base)
 
@@ -35,7 +36,6 @@ static func _test_missing_save_and_round_trip(t: DomainTestAssert, base: String)
 	var player_repo := FileSystemPlayerRepository.new(store)
 	t.assert_true(player_repo.save(player).is_valid(), "Player saves successfully")
 
-	# Store academic exam/GPA metadata separately from RPG XP
 	var exam := ExamResult.new("exam_1", "subj_ict", 82.0, 100.0, 5.0)
 	var att := AttendanceRecord.new("subj_ict", 10, 9)
 	store.document["academics"] = {
@@ -48,7 +48,6 @@ static func _test_missing_save_and_round_trip(t: DomainTestAssert, base: String)
 	store.document["installed_campus_versions"] = {CampusId.HATEM_ALI_COLLEGE_ID: "0.1.0"}
 	t.assert_true(store.persist().is_valid(), "Full save persists")
 
-	# Reload in a brand new LocalSaveStore instance
 	var reloaded := LocalSaveStore.new(path)
 	t.assert_true(reloaded.load_document().is_valid(), "Saved file reloads cleanly")
 	t.assert_false(reloaded.loaded_from_backup, "Primary save used on clean reload")
@@ -60,15 +59,12 @@ static func _test_missing_save_and_round_trip(t: DomainTestAssert, base: String)
 
 
 static func _test_migrations_and_future_version(t: DomainTestAssert, base: String) -> void:
-	var v1_raw: Dictionary = {
-		"schema_version": 1,
-		"players": {},
-	}
+	var v1_raw: Dictionary = {"schema_version": 1, "players": {}}
 	var mig: Dictionary = SaveMigrator.migrate_to_current(v1_raw)
 	t.assert_true(bool(mig["ok"]), "v1 migrates to v2")
 	var v2: Dictionary = mig["data"] as Dictionary
 	t.assert_eq(int(v2["schema_version"]), SaveMigrator.CURRENT_SCHEMA_VERSION, "Migrated version is current")
-	t.assert_true(v2.has("achievements") and v2.has("installed_campus_versions"), "v2 adds missing fields")
+	t.assert_true(v2.has("pending_transactions") and v2.has("applied_tx_ids"), "v2 adds journal fields")
 
 	var future_path: String = "%s/future.json" % base
 	_write_raw(future_path, JSON.stringify({"schema_version": 99}))
@@ -81,11 +77,9 @@ static func _test_corrupted_save_and_backup_recovery(t: DomainTestAssert, base: 
 	var store := LocalSaveStore.new(path)
 	var player := Player.new("player_01", "Rafi", CampusId.hatem_ali_college(), "main_gate")
 	FileSystemPlayerRepository.new(store).save(player)
-	# Second save rotates first save into .bak.1
 	player.add_rpg_xp(50)
 	FileSystemPlayerRepository.new(store).save(player)
 
-	# Corrupt primary file
 	_write_raw(path, "{ invalid json !!!")
 
 	var recover := LocalSaveStore.new(path)
@@ -94,22 +88,24 @@ static func _test_corrupted_save_and_backup_recovery(t: DomainTestAssert, base: 
 	t.assert_not_null(FileSystemPlayerRepository.new(recover).find_by_id("player_01"), "Backup contains valid player")
 
 
-static func _test_interrupted_write_recovery(t: DomainTestAssert, base: String) -> void:
+static func _test_interrupted_write_and_rotation_failures(t: DomainTestAssert, base: String) -> void:
 	var path: String = "%s/interrupted.json" % base
 	var fs := AtomicFileStore.new(2)
 	var store := LocalSaveStore.new(path, fs)
 	var p := Player.new("player_01", "Rafi", CampusId.hatem_ali_college(), "main_gate")
 	t.assert_true(FileSystemPlayerRepository.new(store).save(p).is_valid(), "Initial save succeeds")
 
-	# Inject interrupted temp write
-	fs.inject_fail_stage = "write_tmp"
-	p.add_rpg_xp(999)
-	t.assert_false(FileSystemPlayerRepository.new(store).save(p).is_valid(), "Interrupted write fails cleanly")
+	# Inject temp write, backup rotation, and promote failures
+	for stage: String in ["write_tmp", "rotate_backup", "rename_tmp"]:
+		fs.inject_fail_stage = stage
+		p.add_rpg_xp(100)
+		var res: ValidationResult = FileSystemPlayerRepository.new(store).save(p)
+		t.assert_false(res.is_valid(), "Injected %s failure reported" % stage)
+		p.rpg_xp -= 100
 
-	# Reload must preserve previous intact save
 	var check := LocalSaveStore.new(path)
-	t.assert_true(check.load_document().is_valid(), "Previous intact save still readable after failed temp write")
-	t.assert_eq(FileSystemPlayerRepository.new(check).find_by_id("player_01").rpg_xp, 0, "Interrupted write did not corrupt XP")
+	t.assert_true(check.load_document().is_valid(), "Previous intact save readable after write/rotate/rename failures")
+	t.assert_eq(FileSystemPlayerRepository.new(check).find_by_id("player_01").rpg_xp, 0, "XP unchanged after failed saves")
 
 
 static func _test_repositories_and_duplicate_reward_after_reload(t: DomainTestAssert, base: String) -> void:
@@ -118,6 +114,7 @@ static func _test_repositories_and_duplicate_reward_after_reload(t: DomainTestAs
 	var player_repo := FileSystemPlayerRepository.new(store)
 	var quest_repo := FileSystemQuestRepository.new(store)
 	var npc_repo := FileSystemNpcRepository.new(store)
+	var tx := FileSystemQuestCompletionTransaction.new(store)
 	var cid: CampusId = CampusId.hatem_ali_college()
 
 	var player := Player.new("player_01", "Rafi", cid, "main_gate")
@@ -130,25 +127,66 @@ static func _test_repositories_and_duplicate_reward_after_reload(t: DomainTestAs
 	var rel := Relationship.new("npc_tea_seller", 45)
 	npc_repo.save_relationship("player_01", rel)
 
-	var uc := CompleteQuestUseCase.new(player_repo, quest_repo)
-	t.assert_true(uc.execute("player_01", "quest_first").success, "Quest completes and saves")
+	var uc := CompleteQuestUseCase.new(player_repo, quest_repo, tx)
+	t.assert_true(uc.execute("player_01", "quest_first").success, "Quest completes via transaction")
 
-	# Simulate full application restart
 	var restarted := LocalSaveStore.new(path)
 	t.assert_true(restarted.load_document().is_valid(), "Restarted store loads")
 	var r_player_repo := FileSystemPlayerRepository.new(restarted)
 	var r_quest_repo := FileSystemQuestRepository.new(restarted)
 	var r_npc_repo := FileSystemNpcRepository.new(restarted)
+	var r_tx := FileSystemQuestCompletionTransaction.new(restarted)
 
 	t.assert_eq(r_player_repo.find_by_id("player_01").rpg_xp, 200, "XP survived restart")
 	t.assert_eq(r_npc_repo.get_relationship("player_01", "npc_tea_seller").affinity, 45, "Relationship survived restart")
 
-	var dup := CompleteQuestUseCase.new(r_player_repo, r_quest_repo).execute("player_01", "quest_first")
+	var dup := CompleteQuestUseCase.new(r_player_repo, r_quest_repo, r_tx).execute("player_01", "quest_first")
 	t.assert_true(dup.has_error_code("QUEST_ALREADY_COMPLETED"), "Duplicate completion rejected after restart")
 	t.assert_eq(r_player_repo.find_by_id("player_01").rpg_xp, 200, "No duplicate XP awarded after restart")
 
 
-static func _test_campus_store_validation_and_rollback(t: DomainTestAssert, base: String) -> void:
+static func _test_journaled_quest_transaction_crash_recovery(t: DomainTestAssert, base: String) -> void:
+	var path: String = "%s/tx_crash.json" % base
+	var store := LocalSaveStore.new(path)
+	var player_repo := FileSystemPlayerRepository.new(store)
+	var quest_repo := FileSystemQuestRepository.new(store)
+	var tx := FileSystemQuestCompletionTransaction.new(store)
+	var cid: CampusId = CampusId.hatem_ali_college()
+
+	player_repo.save(Player.new("player_01", "Rafi", cid, "main_gate"))
+	var obj := QuestObjective.new("obj_1", LocalizedText.new("Visit library"), 1, 1)
+	quest_repo.save(Quest.new("quest_tx", cid, LocalizedText.new("Library"), DomainEnums.QuestState.ACTIVE, [] as Array[String], [obj] as Array[QuestObjective], 300))
+
+	# Simulate process crash right after persisting the pending transaction journal entry.
+	store.inject_tx_fail_stage = "after_journal"
+	var interrupted := CompleteQuestUseCase.new(player_repo, quest_repo, tx).execute("player_01", "quest_tx")
+	t.assert_false(interrupted.success, "Interrupted transaction reports failure")
+	t.assert_true(interrupted.has_error_code("TX_INTERRUPTED_AFTER_JOURNAL"), "Specific interruption code surfaced")
+
+	# Simulate failure during recovery -> must be surfaced, never ignored.
+	var fail_recover := LocalSaveStore.new(path)
+	fail_recover.inject_tx_fail_stage = "during_recovery"
+	t.assert_true(fail_recover.load_document().has_code("TX_RECOVERY_FAILED"), "Recovery failure surfaced explicitly")
+
+	# Now restart cleanly -> startup recovery replays pending journal entry idempotently.
+	var recovered := LocalSaveStore.new(path)
+	t.assert_true(recovered.load_document().is_valid(), "Fresh store recovers pending journal transaction")
+	t.assert_eq(recovered.recovered_tx_count, 1, "Exactly one pending transaction recovered")
+	t.assert_eq(FileSystemPlayerRepository.new(recovered).find_by_id("player_01").rpg_xp, 300, "Recovered XP granted once")
+	t.assert_eq(FileSystemQuestRepository.new(recovered).find_by_id(cid, "quest_tx").state, DomainEnums.QuestState.COMPLETED, "Recovered quest is COMPLETED")
+	t.assert_true(FileSystemQuestRepository.new(recovered).get_completed_quest_ids("player_01", cid).has("quest_tx"), "Recovered completed quest ID recorded")
+
+	# Retry must NOT award XP a second time.
+	var retry := CompleteQuestUseCase.new(
+		FileSystemPlayerRepository.new(recovered),
+		FileSystemQuestRepository.new(recovered),
+		FileSystemQuestCompletionTransaction.new(recovered)
+	).execute("player_01", "quest_tx")
+	t.assert_true(retry.has_error_code("QUEST_ALREADY_COMPLETED"), "Retry blocked after recovery")
+	t.assert_eq(FileSystemPlayerRepository.new(recovered).find_by_id("player_01").rpg_xp, 300, "XP not duplicated on retry")
+
+
+static func _test_campus_store_validation_and_crash_recovery(t: DomainTestAssert, base: String) -> void:
 	var store := InstalledCampusStore.new("%s/packages" % base)
 	var cid: CampusId = CampusId.hatem_ali_college()
 	var staging: String = store.get_staging_dir(cid)
@@ -183,13 +221,20 @@ static func _test_campus_store_validation_and_rollback(t: DomainTestAssert, base
 	)
 	t.assert_false(store.validate_staged_manifest(bad_manifest, staging).is_valid(), "Forbidden script file rejected")
 
-	# Stage v0.2.0 and inject activation failure -> previous v0.1.0 preserved
+	# Simulate crash right after moving active -> previous, before staging -> active
 	DirAccess.make_dir_recursive_absolute("%s/scenes" % staging)
 	_write_raw(scene_path, scene_content)
-	store.inject_fail_activate = true
-	var fail_act: ValidationResult = store.activate_staged_package(valid_manifest)
-	t.assert_true(fail_act.has_code("PACKAGE_ACTIVATE_FAILED"), "Activation failure reported")
-	t.assert_true(FileAccess.file_exists("%s/scenes/campus_entry.tscn" % store.get_active_dir(cid)), "Previous known-good campus preserved after rollback")
+	store.inject_fail_stage = "after_backup_move"
+	var crash_res: ValidationResult = store.activate_staged_package(valid_manifest)
+	t.assert_true(crash_res.has_code("PACKAGE_INTERRUPTED_AFTER_BACKUP"), "Interrupted activation after backup move reported")
+
+	# Failed restore surfaced explicitly
+	store.inject_fail_stage = "during_restore"
+	t.assert_true(store.recover_interrupted_activation(cid).has_code("PACKAGE_RECOVERY_FAILED"), "Failed startup restore surfaced explicitly")
+
+	# Clean startup recovery restores previous active package
+	t.assert_true(store.recover_interrupted_activation(cid).is_valid(), "Startup recovery restores interrupted campus package")
+	t.assert_true(FileAccess.file_exists("%s/scenes/campus_entry.tscn" % store.get_active_dir(cid)), "Previous known-good campus restored and intact")
 
 
 static func _write_raw(path: String, content: String) -> void:
