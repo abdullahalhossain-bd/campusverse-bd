@@ -6,6 +6,11 @@ const GameplaySuite = preload("res://tests/gameplay/test_gameplay.gd")
 
 
 func _initialize() -> void:
+	# Run after SceneTree initialization so Node3D global transforms are valid.
+	call_deferred("_run_tests")
+
+
+func _run_tests() -> void:
 	var t := DomainTestAssert.new()
 	GameplaySuite.run_all(t)
 
