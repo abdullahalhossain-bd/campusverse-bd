@@ -18,7 +18,7 @@ Last updated: 2026-12-24
 
 ## CI verification vs. local / device verification
 - [x] **Task 03 baseline CI (Run #5):** Passed on GitHub Actions (`250155e431d6082c8d9182245e1b91e581cb591e`).
-- [x] **Task 03 Corrective Patch CI (Run #11):** Passed on GitHub Actions with Godot 4.8 stable (`3a8680d0ec6a9f62c291cd5fdffc7a3033c4b7c0`); Domain 83/83, Application 36/36, Infrastructure 61/61.
+- [ ] **Task 03 Corrective Patch CI:** Pending push to GitHub (Godot 4.8 binary unavailable in creation sandbox; static validation only here).
 - [ ] Godot 4.8 editor import checked locally.
 - [ ] Android SDK configured and APK/AAB exported.
 - [ ] Physical Android device smoke test (incl. real filesystem rename/recovery behavior).

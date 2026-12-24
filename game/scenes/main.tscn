@@ -1,3 +1,3 @@
-[gd_scene format=3 uid="uid://d4co467stcaw1"]
+[gd_scene format=3]
 
-[node name="CampusVerse" type="Node3D" unique_id=1294199123]
+[node name="CampusVerse" type="Node3D"]

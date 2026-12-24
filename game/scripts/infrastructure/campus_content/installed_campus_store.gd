@@ -30,18 +30,17 @@ func get_staging_dir(campus_id: CampusId) -> String:
 
 
 func recover_interrupted_activation(campus_id: CampusId) -> ValidationResult:
-	## Call before exposing campus content.
+	## Call during startup before reading campus content.
+	## - If active_dir is missing and backup_dir exists, restores backup_dir -> active_dir.
+	## - If active_dir exists and stale staging_dir remains, cleans up staging_dir.
 	if campus_id == null or not campus_id.is_valid():
 		return ValidationResult.fail("CAMPUS_ID_INVALID", "campus_id", "Valid campus_id is required for recovery.")
 
 	var active_dir: String = get_active_dir(campus_id)
 	var backup_dir: String = get_backup_dir(campus_id)
 	var staging_dir: String = get_staging_dir(campus_id)
-	var has_active: bool = DirAccess.dir_exists_absolute(active_dir)
-	var has_backup: bool = DirAccess.dir_exists_absolute(backup_dir)
-	var has_staging: bool = DirAccess.dir_exists_absolute(staging_dir)
 
-	if not has_active and has_backup:
+	if not DirAccess.dir_exists_absolute(active_dir) and DirAccess.dir_exists_absolute(backup_dir):
 		if inject_fail_stage == "during_restore":
 			inject_fail_stage = ""
 			return ValidationResult.fail("PACKAGE_RECOVERY_FAILED", active_dir, "Simulated failure restoring previous campus package.")
@@ -51,21 +50,13 @@ func recover_interrupted_activation(campus_id: CampusId) -> ValidationResult:
 		var restore_err: Error = DirAccess.rename_absolute(backup_dir, active_dir)
 		if restore_err != OK:
 			return ValidationResult.fail("PACKAGE_RECOVERY_FAILED", active_dir, "Failed restoring backup campus package (err=%d)." % restore_err)
-		has_active = true
 
-	# First-install interruption: no old active package exists to restore. Do not
-	# report success or silently discard staging; require validation and retry.
-	if not has_active and not has_backup and has_staging:
-		return ValidationResult.fail("PACKAGE_RECOVERY_NO_PREVIOUS", staging_dir, "Initial installation was interrupted before activation; staged package is retained but no active package exists. Revalidate and retry activation.")
-
-	if has_active and has_staging:
+	if DirAccess.dir_exists_absolute(active_dir) and DirAccess.dir_exists_absolute(staging_dir):
 		var cleanup_res: ValidationResult = _remove_dir_recursive(staging_dir)
 		if not cleanup_res.is_valid():
 			return cleanup_res
+
 	return ValidationResult.ok()
-
-
-
 
 
 func validate_staged_manifest(manifest: CampusManifest, staging_dir: String) -> ValidationResult:
