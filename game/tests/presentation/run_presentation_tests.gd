@@ -2,10 +2,12 @@ extends SceneTree
 ## Headless test runner for CampusVerse BD Presentation Layer tests.
 ## Run with: godot --headless --path game -s res://tests/presentation/run_presentation_tests.gd
 
+const PresentationSuite = preload("res://tests/presentation/test_presentation.gd")
+
 
 func _initialize() -> void:
 	var t := DomainTestAssert.new()
-	TestPresentation.run_all(t)
+	PresentationSuite.run_all(t)
 
 	for msg: String in t.failures:
 		push_error(msg)
