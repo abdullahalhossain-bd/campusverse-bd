@@ -39,6 +39,15 @@
 - Publish and download a second test campus without a new APK.
 - **Exit:** end-to-end author → validate → review → publish → download → verify → load.
 
+## Task 12 — Campus Asset Pipeline
+- [x] Define reference provenance, rights, Blender-to-GLB workflow and provisional mobile budgets.
+- [x] Add versioned campus asset manifest schema and dependency-free GLB validator.
+- [x] Add automated validator tests and CI job.
+- [ ] Add embedded texture dimension/material/UV inspection.
+- [ ] Add Blender batch export checks, LOD/collision workflow and Godot import smoke tests.
+- [ ] Profile representative assets on target Android devices and tune budgets.
+- **Exit:** one rights-cleared Hatem Ali campus asset moves reproducibly from Blender source to validated GLB and loads efficiently in Godot on Android.
+
 ## Phase 8 — Production hardening
 - Device matrix, performance profiling, crash/error handling, localization QA, security review and release pipeline.
 - **Exit:** release checklist passes.
