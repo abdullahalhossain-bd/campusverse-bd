@@ -74,6 +74,7 @@ static func serialize_player(player: Player) -> Dictionary:
 		"avatar": serialize_avatar(player.avatar),
 		"inventory": serialize_inventory(player.inventory),
 		"rpg_xp": player.rpg_xp,
+		"energy": player.energy,
 	}
 
 
@@ -91,7 +92,8 @@ static func deserialize_player(raw: Variant) -> Player:
 		str(d.get("current_zone_id", "")),
 		deserialize_avatar(d.get("avatar", {})),
 		deserialize_inventory(d.get("inventory", {})),
-		int(d.get("rpg_xp", 0))
+		int(d.get("rpg_xp", 0)),
+		int(d.get("energy", Player.MAX_ENERGY))
 	)
 
 

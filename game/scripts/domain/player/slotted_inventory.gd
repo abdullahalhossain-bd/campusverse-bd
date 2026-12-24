@@ -196,6 +196,43 @@ static func from_domain_inventory(inv: Inventory, catalog: ItemCatalog = null, p
 	return out
 
 
+func to_dict() -> Dictionary:
+	return {"max_slots": max_slots, "slots": _slots.duplicate(true)}
+
+
+func restore_from_dict(raw: Variant, catalog: ItemCatalog = null) -> ValidationResult:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return ValidationResult.fail("INVENTORY_SAVE_INVALID", "inventory_slots", "Saved inventory slots must be an object.")
+	var data: Dictionary = raw as Dictionary
+	var raw_slots: Variant = data.get("slots", null)
+	if typeof(raw_slots) != TYPE_ARRAY or (raw_slots as Array).size() > max_slots:
+		return ValidationResult.fail("INVENTORY_SAVE_INVALID", "inventory_slots.slots", "Saved slot list is invalid or exceeds capacity.")
+	var restored: Array[Dictionary] = []
+	restored.resize(max_slots)
+	for i: int in range(max_slots):
+		restored[i] = {}
+	var saved_slots: Array = raw_slots as Array
+	for i: int in range(saved_slots.size()):
+		if typeof(saved_slots[i]) != TYPE_DICTIONARY:
+			return ValidationResult.fail("INVENTORY_SAVE_INVALID", "inventory_slots.slots[%d]" % i, "Saved slot must be an object.")
+		var entry: Dictionary = saved_slots[i] as Dictionary
+		if entry.is_empty():
+			continue
+		var item_id: String = str(entry.get("item_id", "")).strip_edges()
+		var quantity: int = int(entry.get("quantity", 0))
+		if not DomainId.is_valid_entity_id(item_id) or quantity <= 0:
+			return ValidationResult.fail("INVENTORY_SAVE_INVALID", "inventory_slots.slots[%d]" % i, "Saved item ID or quantity is invalid.")
+		var def: ItemDefinition = catalog.get_item(item_id) if catalog != null else null
+		if catalog != null and def == null:
+			return ValidationResult.fail("INVENTORY_SAVE_UNKNOWN_ITEM", "inventory_slots.slots[%d]" % i, "Saved item '%s' is not in the current catalog." % item_id)
+		var max_stack: int = def.max_stack if def != null else 99
+		if quantity > max_stack or (def != null and not def.stackable and quantity != 1):
+			return ValidationResult.fail("INVENTORY_SAVE_INVALID_STACK", "inventory_slots.slots[%d]" % i, "Saved stack quantity exceeds item limits.")
+		restored[i] = {"item_id": item_id, "quantity": quantity}
+	_slots = restored
+	return ValidationResult.ok()
+
+
 func _find_first_empty_slot() -> int:
 	for i: int in range(max_slots):
 		if _slots[i].is_empty():

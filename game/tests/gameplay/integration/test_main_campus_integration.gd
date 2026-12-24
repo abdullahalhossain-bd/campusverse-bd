@@ -15,10 +15,14 @@ static func run_all(t: DomainTestAssert) -> void:
 
 
 static func _make_controller() -> MainCampusController:
-	var mc := MainCampusController.new()
-	if FileAccess.file_exists(TEST_SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE_PATH))
-	return mc
+	# AtomicFileStore keeps verified backups; clear every candidate for an isolated test.
+	for suffix: String in ["", ".bak.1", ".bak.2", ".tmp", ".restore.tmp"]:
+		var candidate: String = TEST_SAVE_PATH + suffix
+		if FileAccess.file_exists(candidate):
+			var remove_err: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(candidate))
+			if remove_err != OK:
+				push_error("Could not clean integration test save: %s (err=%d)" % [candidate, remove_err])
+	return MainCampusController.new()
 
 
 static func _test_main_scene_initialization_and_spawn(t: DomainTestAssert) -> void:
@@ -74,6 +78,13 @@ static func _test_world_item_pickup_use_and_energy(t: DomainTestAssert) -> void:
 	var full_use: UseCaseResult = mc.use_inventory_item("cha_cup")
 	t.assert_false(full_use.success, "Refuses to waste tea when energy is already full")
 	t.assert_true(full_use.has_error_code("ENERGY_ALREADY_FULL"), "ENERGY_ALREADY_FULL code returned")
+	var drop_res: ValidationResult = mc.drop_inventory_item("cha_cup")
+	t.assert_true(drop_res.is_valid(), "Dropping an item creates a world pickup")
+	var dropped_found: bool = false
+	for candidate: WorldItemPickup in mc.pickups:
+		if candidate != null and candidate.name.begins_with("Dropped_cha_cup_") and not candidate.is_collected:
+			dropped_found = true
+	t.assert_true(dropped_found, "Dropped tea exists in the world")
 	mc.cleanup()
 	mc.free()
 
@@ -82,6 +93,9 @@ static func _test_save_and_restore_round_trip(t: DomainTestAssert) -> void:
 	var mc1: MainCampusController = _make_controller()
 	mc1.initialize(CampusId.hatem_ali_college(), TEST_SAVE_PATH, Vector3(0.0, 0.0, 2.0))
 	mc1.attempt_pickup_item(mc1.pickups[0])
+	mc1.slotted_inventory.move_slot(1, 5)
+	mc1.player.energy = 42
+	mc1.quest_coordinator.accept_quest(FirstDayDemoContent.QUEST_LIBRARY_ID)
 	mc1.player_progression.claim_reward("rew_integration_test", 100, mc1.player)
 	t.assert_true(mc1.save_game_state().is_valid(), "Save succeeds")
 	mc1.cleanup()
@@ -92,6 +106,10 @@ static func _test_save_and_restore_round_trip(t: DomainTestAssert) -> void:
 	t.assert_eq(mc2.slotted_inventory.get_total_quantity("cha_cup"), 2, "Restored inventory keeps 2 cha_cup")
 	t.assert_eq(mc2.player.rpg_xp, 100, "Restored player keeps 100 XP")
 	t.assert_true(mc2.player_progression.has_claimed_reward("rew_integration_test"), "Restored progression keeps claimed reward")
+	t.assert_eq(mc2.player.energy, 42, "Restored player keeps energy")
+	t.assert_eq(mc2.slotted_inventory.get_slot(5).get("item_id", ""), "cha_cup", "Restored inventory preserves slot position")
+	t.assert_eq(mc2.get_active_pickups_count(), 1, "Collected tea pickup does not respawn after loading")
+	t.assert_eq(mc2.quest_coordinator.get_quest(FirstDayDemoContent.QUEST_LIBRARY_ID).state, DomainEnums.QuestState.ACTIVE, "Restored quest keeps active state")
 	mc2.cleanup()
 	mc2.free()
 

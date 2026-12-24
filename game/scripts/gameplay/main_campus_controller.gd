@@ -41,6 +41,7 @@ var player: Player = null
 var pickup_use_case: PickupWorldItemUseCase = null
 var use_item_use_case: UseInventoryItemUseCase = null
 var pickups: Array[WorldItemPickup] = []
+var _collected_pickup_ids: Dictionary = {}
 
 # Persistence (Task 03 — single existing save store)
 var save_store: LocalSaveStore = null
@@ -83,6 +84,9 @@ func initialize(
 		save_store.document = SaveMigrator.create_empty_document()
 	player_repo = FileSystemPlayerRepository.new(save_store)
 
+	var raw_collected: Variant = save_store.document.get("collected_world_items", {})
+	_collected_pickup_ids = (raw_collected as Dictionary).duplicate(true) if typeof(raw_collected) == TYPE_DICTIONARY else {}
+
 	var loaded_player: Player = player_repo.find_by_id(PLAYER_ID)
 	if loaded_player != null:
 		player = loaded_player
@@ -92,6 +96,14 @@ func initialize(
 		slotted_inventory = SlottedInventory.new(16)
 		slotted_inventory.add_item("id_card_student", 1, item_catalog)
 		slotted_inventory.sync_to_domain_inventory(player.inventory)
+
+	var raw_slot_map: Variant = save_store.document.get("inventory_slots", {})
+	if loaded_player != null and typeof(raw_slot_map) == TYPE_DICTIONARY:
+		var player_slots: Variant = (raw_slot_map as Dictionary).get(PLAYER_ID, null)
+		if player_slots != null:
+			var slot_restore: ValidationResult = slotted_inventory.restore_from_dict(player_slots, item_catalog)
+			if not slot_restore.is_valid():
+				slotted_inventory = SlottedInventory.from_domain_inventory(player.inventory, item_catalog, 16)
 
 	var raw_prog: Variant = save_store.document.get("progression", null)
 	player_progression = SaveSerializer.deserialize_progression(raw_prog)
@@ -138,15 +150,18 @@ func initialize(
 		FirstDayDemoContent.build_demo_dialogue_nodes(),
 		{},
 		{},
-		FirstDayDemoContent.build_demo_node_actions()
+		{}
 	)
 	if not d_res.is_valid():
 		return d_res
 
-	var quests: Array[Quest] = [FirstDayDemoContent.build_library_quest(campus_id)]
+	var saved_quest: Quest = SaveSerializer.deserialize_quest(save_store.document.get("main_campus_quest", {}))
+	var library_quest: Quest = saved_quest if saved_quest != null and saved_quest.id == FirstDayDemoContent.QUEST_LIBRARY_ID and saved_quest.campus_id != null and saved_quest.campus_id.value == campus_id.value else FirstDayDemoContent.build_library_quest(campus_id)
+	var quests: Array[Quest] = [library_quest]
 	var q_res: ValidationResult = quest_coordinator.initialize(quests, quest_event_bus)
 	if not q_res.is_valid():
 		return q_res
+	_library_reached = library_quest.state == DomainEnums.QuestState.COMPLETED
 	quest_coordinator.bind_objective_event(
 		QuestEvent.Type.LOCATION_REACHED,
 		FirstDayDemoContent.TARGET_LIBRARY_ID,
@@ -259,6 +274,7 @@ func attempt_pickup_item(pickup: WorldItemPickup) -> UseCaseResult:
 		return UseCaseResult.fail("PICKUP_NULL", "pickup", "Pickup node is null.")
 	var res: UseCaseResult = pickup.attempt_pickup(pickup_use_case, slotted_inventory, player)
 	if res.success:
+		_mark_pickup_collected(pickup.name)
 		save_game_state()
 		_show_toast("Collected: %s" % pickup.item_id, false)
 		_refresh_status_hud()
@@ -313,6 +329,11 @@ func drop_inventory_item(item_id: String) -> ValidationResult:
 		return ValidationResult.fail("ITEM_NOT_DROPPABLE", "droppable", "Item cannot be dropped.")
 	var res: ValidationResult = slotted_inventory.remove_item(item_id, 1)
 	if res.is_valid():
+		var dropped_pickup := WorldItemPickup.new()
+		dropped_pickup.name = "Dropped_%s_%d" % [item_id, pickups.size()]
+		dropped_pickup.initialize(item_id, 1, session.player.position + Vector3(0.0, 0.2, -1.0))
+		add_child(dropped_pickup)
+		pickups.append(dropped_pickup)
 		slotted_inventory.sync_to_domain_inventory(player.inventory)
 		save_game_state()
 		if inventory_ui != null:
@@ -365,6 +386,11 @@ func save_game_state() -> ValidationResult:
 		return ValidationResult.fail("SAVE_NOT_READY", "save_store", "Save store not initialized.")
 	slotted_inventory.sync_to_domain_inventory(player.inventory)
 	save_store.document["progression"] = SaveSerializer.serialize_progression(player_progression)
+	save_store.document["inventory_slots"] = {PLAYER_ID: slotted_inventory.to_dict()}
+	save_store.document["collected_world_items"] = _collected_pickup_ids.duplicate(true)
+	var saved_quest: Quest = quest_coordinator.get_quest(FirstDayDemoContent.QUEST_LIBRARY_ID)
+	if saved_quest != null:
+		save_store.document["main_campus_quest"] = SaveSerializer.serialize_quest(saved_quest)
 	var res: ValidationResult = player_repo.save(player)
 	if res.is_valid():
 		_show_toast("Game saved.", false)
@@ -410,6 +436,8 @@ func get_last_offered_quest_id() -> String:
 
 func cleanup() -> void:
 	dialogue_runtime.end_conversation()
+	if dialogue_runtime.node_changed.is_connected(_on_main_dialogue_node_changed):
+		dialogue_runtime.node_changed.disconnect(_on_main_dialogue_node_changed)
 	if dialogue_runtime.action_requested.is_connected(quest_coordinator.handle_dialogue_action):
 		dialogue_runtime.action_requested.disconnect(quest_coordinator.handle_dialogue_action)
 	if quest_coordinator.quest_offered.is_connected(_on_quest_offered):
@@ -444,6 +472,8 @@ func _spawn_world_pickups() -> void:
 	]
 	for spec: Dictionary in specs:
 		var item_id: String = str(spec["id"])
+		if _is_pickup_collected("Pickup_%s" % item_id):
+			continue
 		if slotted_inventory.has_item(item_id, 1) and not item_catalog.get_item(item_id).stackable:
 			continue
 		var pickup := WorldItemPickup.new()
@@ -467,10 +497,34 @@ func _find_nearest_pickup(p_pos: Vector3) -> WorldItemPickup:
 
 
 func _connect_runtime_signals() -> void:
+	if not dialogue_runtime.node_changed.is_connected(_on_main_dialogue_node_changed):
+		dialogue_runtime.node_changed.connect(_on_main_dialogue_node_changed)
 	if not dialogue_runtime.action_requested.is_connected(quest_coordinator.handle_dialogue_action):
 		dialogue_runtime.action_requested.connect(quest_coordinator.handle_dialogue_action)
 	if not quest_coordinator.quest_offered.is_connected(_on_quest_offered):
 		quest_coordinator.quest_offered.connect(_on_quest_offered)
+
+
+func _on_main_dialogue_node_changed(node: DialogueNode) -> void:
+	# Offer the introductory quest only after the player chooses the first-day response.
+	if node == null or node.node_id != FirstDayDemoContent.NODE_WELCOME_ID:
+		return
+	var quest: Quest = quest_coordinator.get_quest(FirstDayDemoContent.QUEST_LIBRARY_ID)
+	if quest != null and quest.state == DomainEnums.QuestState.AVAILABLE:
+		quest_coordinator.offer_quest(quest.id)
+
+
+func _is_pickup_collected(pickup_key: String) -> bool:
+	var raw_ids: Variant = _collected_pickup_ids.get(campus_id.value, [])
+	return typeof(raw_ids) == TYPE_ARRAY and (raw_ids as Array).has(pickup_key)
+
+
+func _mark_pickup_collected(pickup_key: String) -> void:
+	var raw_ids: Variant = _collected_pickup_ids.get(campus_id.value, [])
+	var ids: Array = (raw_ids as Array).duplicate() if typeof(raw_ids) == TYPE_ARRAY else []
+	if not ids.has(pickup_key):
+		ids.append(pickup_key)
+	_collected_pickup_ids[campus_id.value] = ids
 
 
 func _on_quest_offered(quest: Quest) -> void:
