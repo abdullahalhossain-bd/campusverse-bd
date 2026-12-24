@@ -245,6 +245,20 @@ func update_compass_from_camera() -> void:
 		compass_ui.set_heading_deg(rad_to_deg(session.player.rotation.y))
 
 
+func choose_dialogue_option(option_id: String) -> ValidationResult:
+	var selection_res: ValidationResult = dialogue_runtime.select_option(option_id, quest_coordinator.get_all_quests())
+	if not selection_res.is_valid():
+		return selection_res
+	if option_id == FirstDayDemoContent.OPT_FIRST_DAY_ID:
+		var quest: Quest = quest_coordinator.get_quest(FirstDayDemoContent.QUEST_LIBRARY_ID)
+		if quest != null and quest.state == DomainEnums.QuestState.AVAILABLE:
+			var offer_res: ValidationResult = quest_coordinator.offer_quest(quest.id)
+			if not offer_res.is_valid():
+				return offer_res
+			_last_quest_offered_id = quest.id
+	return selection_res
+
+
 func interact_nearest() -> ValidationResult:
 	if session == null or session.player == null:
 		return ValidationResult.fail("MAIN_NOT_INITIALIZED", "session", "Main campus session is not initialized.")
@@ -436,8 +450,6 @@ func get_last_offered_quest_id() -> String:
 
 func cleanup() -> void:
 	dialogue_runtime.end_conversation()
-	if dialogue_runtime.node_changed.is_connected(_on_main_dialogue_node_changed):
-		dialogue_runtime.node_changed.disconnect(_on_main_dialogue_node_changed)
 	if dialogue_runtime.action_requested.is_connected(quest_coordinator.handle_dialogue_action):
 		dialogue_runtime.action_requested.disconnect(quest_coordinator.handle_dialogue_action)
 	if quest_coordinator.quest_offered.is_connected(_on_quest_offered):
@@ -497,21 +509,10 @@ func _find_nearest_pickup(p_pos: Vector3) -> WorldItemPickup:
 
 
 func _connect_runtime_signals() -> void:
-	if not dialogue_runtime.node_changed.is_connected(_on_main_dialogue_node_changed):
-		dialogue_runtime.node_changed.connect(_on_main_dialogue_node_changed)
 	if not dialogue_runtime.action_requested.is_connected(quest_coordinator.handle_dialogue_action):
 		dialogue_runtime.action_requested.connect(quest_coordinator.handle_dialogue_action)
 	if not quest_coordinator.quest_offered.is_connected(_on_quest_offered):
 		quest_coordinator.quest_offered.connect(_on_quest_offered)
-
-
-func _on_main_dialogue_node_changed(node: DialogueNode) -> void:
-	# Offer the introductory quest only after the player chooses the first-day response.
-	if node == null or node.node_id != FirstDayDemoContent.NODE_WELCOME_ID:
-		return
-	var quest: Quest = quest_coordinator.get_quest(FirstDayDemoContent.QUEST_LIBRARY_ID)
-	if quest != null and quest.state == DomainEnums.QuestState.AVAILABLE:
-		quest_coordinator.offer_quest(quest.id)
 
 
 func _is_pickup_collected(pickup_key: String) -> bool:
@@ -646,7 +647,7 @@ func _build_hud() -> void:
 
 	# Signal wiring
 	dialogue_ui.option_selected.connect(func(opt_id: String) -> void:
-		dialogue_runtime.select_option(opt_id, quest_coordinator.get_all_quests())
+		choose_dialogue_option(opt_id)
 	)
 	dialogue_ui.close_requested.connect(func() -> void:
 		dialogue_runtime.end_conversation()

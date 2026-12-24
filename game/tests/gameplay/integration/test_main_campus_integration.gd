@@ -48,7 +48,7 @@ static func _test_npc_dialogue_and_library_quest_flow(t: DomainTestAssert) -> vo
 	var talk_res: ValidationResult = mc.interact_nearest()
 	t.assert_true(talk_res.is_valid(), "Interacting near Rahim starts dialogue")
 
-	mc.dialogue_runtime.select_option(FirstDayDemoContent.OPT_FIRST_DAY_ID, mc.quest_coordinator.get_all_quests())
+	mc.choose_dialogue_option(FirstDayDemoContent.OPT_FIRST_DAY_ID)
 	t.assert_eq(mc.get_last_offered_quest_id(), FirstDayDemoContent.QUEST_LIBRARY_ID, "Library quest offered through dialogue")
 
 	t.assert_true(mc.quest_coordinator.accept_quest(FirstDayDemoContent.QUEST_LIBRARY_ID).is_valid(), "Library quest accepted")
