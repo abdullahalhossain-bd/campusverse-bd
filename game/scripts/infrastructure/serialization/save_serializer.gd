@@ -208,3 +208,13 @@ static func deserialize_exam_result(raw: Variant) -> ExamResult:
 		float(d.get("max_marks", 100.0)),
 		float(d.get("grade_points", 0.0))
 	)
+
+
+static func serialize_progression(progression: PlayerProgression) -> Dictionary:
+	if progression == null:
+		return {"claimed_reward_ids": [], "unlocked_features": []}
+	return progression.to_dict()
+
+
+static func deserialize_progression(raw: Variant) -> PlayerProgression:
+	return PlayerProgression.from_dict(raw)

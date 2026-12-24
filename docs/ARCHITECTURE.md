@@ -26,3 +26,10 @@ Dependency direction: Presentation → Application → Domain. Gameplay reuses D
 ## Save/offline
 
 Local saves include player/avatar configuration, campus/position, quests, relationships, attendance, GPA, inventory, achievements, settings, installed package versions, and transaction journal fields (`user://saves/save_v2.json`). GPA and RPG XP are strictly separate values.
+
+## Task 11 — Inventory & Progression System
+- **Domain:** `ItemDefinition`, `ItemCatalog` (`create_default_college_catalog()`), `SlottedInventory` (capacity/stack-aware container synced with `Inventory`), and `PlayerProgression` (deterministic `XP_PER_LEVEL = 100`, one-time reward claims, feature unlocks, strictly separate from GPA).
+- **Application:** `PickupWorldItemUseCase` (with rollback on `PlayerRepository.save` failure) and `UseInventoryItemUseCase` (data-driven `RESTORE_ENERGY` / `QUEST_TRIGGER` via `QuestEventBus`; zero arbitrary script execution).
+- **Gameplay:** `WorldItemPickup` (`Area3D` reusable pickup, hides only after successful pickup, prevents duplicates).
+- **Infrastructure:** Backward-compatible v2 `"progression"` defaults in `SaveMigrator` plus `SaveSerializer.serialize_progression` / `deserialize_progression`.
+- **Presentation:** `InventoryProgressionOverlay` (translucent dark slate glass panel, gold/amber accents, Bangla/English `LocalizedText.resolve`, Use/Split/Drop/empty/feedback states) and `HudCompassWidget` (circular top-right N/E/S/W compass badge).

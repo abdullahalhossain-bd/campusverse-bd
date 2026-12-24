@@ -19,6 +19,10 @@ static func create_empty_document() -> Dictionary:
 			"gpa": 0.0,
 		},
 		"achievements": [],
+		"progression": {
+			"claimed_reward_ids": [],
+			"unlocked_features": [],
+		},
 		"settings": {
 			"language": "en",
 		},
@@ -60,11 +64,13 @@ static func migrate_to_current(raw: Dictionary) -> Dictionary:
 		data = _migrate_v1_to_v2(data)
 		version = 2
 	else:
-		# Ensure journal fields exist on v2 documents created prior to the corrective patch.
+		# Ensure journal & progression fields exist on earlier v2 documents.
 		if not data.has("pending_transactions"):
 			data["pending_transactions"] = []
 		if not data.has("applied_tx_ids"):
 			data["applied_tx_ids"] = []
+		if not data.has("progression"):
+			data["progression"] = {"claimed_reward_ids": [], "unlocked_features": []}
 
 	if version != CURRENT_SCHEMA_VERSION:
 		return {
@@ -100,6 +106,8 @@ static func _migrate_v1_to_v2(v1: Dictionary) -> Dictionary:
 		}
 	if not v2.has("achievements"):
 		v2["achievements"] = []
+	if not v2.has("progression"):
+		v2["progression"] = {"claimed_reward_ids": [], "unlocked_features": []}
 	if not v2.has("settings"):
 		v2["settings"] = {"language": "en"}
 	if not v2.has("installed_campus_versions"):

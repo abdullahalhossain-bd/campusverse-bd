@@ -24,7 +24,7 @@ Last updated: 2026-12-24
 - [x] Application tests: **36 passed, 0 failed**
 - [x] Infrastructure tests: **61 passed, 0 failed**
 - [x] Main scene launched successfully (`CampusVerse BD (DEBUG)`).
-- [ ] Content Runtime, Presentation, World, Gameplay, NPC, Dialogue/Quest, and Academic Simulation tests: pending local/CI execution.
+- [ ] Content Runtime, Presentation, World, Gameplay, NPC, Dialogue/Quest, and Academic Simulation, and Inventory & Progression tests: pending local/CI execution.
 
 ### GitHub Actions CI verification
 - [x] Task 03 baseline (Run #5) passed on `250155e431d6082c8d9182245e1b91e581cb591e`.
@@ -37,4 +37,14 @@ Last updated: 2026-12-24
 - [ ] Licensed Bangla font asset review and integration.
 
 ## Next tasks
-Tasks 05–11 are proceeding sequentially ahead of the combined comprehensive review after Task 11. Next: **Task 11** upon your go-ahead.
+Task 11 (Inventory & Progression System) is implemented in this package with 11 headless CI test suites configured.
+
+### Task 11 Status
+- [x] Domain: `ItemDefinition`, `ItemCatalog`, `SlottedInventory`, `PlayerProgression`
+- [x] Application: `PickupWorldItemUseCase`, `UseInventoryItemUseCase`
+- [x] Gameplay: `WorldItemPickup`
+- [x] Infrastructure: `SaveMigrator` v2 `"progression"` defaults + `SaveSerializer` helpers
+- [x] Presentation: `InventoryProgressionOverlay`, `HudCompassWidget`
+- [x] Tests & CI: `game/tests/gameplay/inventory/run_inventory_progression_tests.gd` (11th suite in `.github/workflows/godot-ci.yml`)
+- [ ] Local Godot 4.8 / GitHub Actions runtime execution of Task 11 suite (pending local run or push to `main`).
+- [ ] Task 12 has **not** been started.
