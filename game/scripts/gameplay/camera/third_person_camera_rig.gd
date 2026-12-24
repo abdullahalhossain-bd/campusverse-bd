@@ -2,6 +2,7 @@ class_name ThirdPersonCameraRig
 extends Node3D
 ## Reusable smooth third-person orbit camera with solid-world collision avoidance.
 ## Reuses a single PhysicsRayQueryParameters3D instance to avoid per-frame allocations.
+## Supports both in-tree (world-space) and detached (shared-parent local-space) use.
 
 enum Status {
 	IDLE,
@@ -31,6 +32,14 @@ func initialize(target: Node3D, config: ThirdPersonCameraConfig = null) -> Valid
 		last_error = ValidationResult.fail("CAM_TARGET_MISSING", "target", "Camera follow target is required.")
 		_set_status(Status.ERROR)
 		return last_error
+	if target.is_inside_tree() != is_inside_tree():
+		last_error = ValidationResult.fail(
+			"CAM_TREE_CONTEXT_MISMATCH",
+			"target",
+			"Camera rig and follow target must both be inside the SceneTree or both be detached."
+		)
+		_set_status(Status.ERROR)
+		return last_error
 
 	var resolved: ThirdPersonCameraConfig = config if config != null else ThirdPersonCameraConfig.new()
 	var check: ValidationResult = resolved.validate()
@@ -43,7 +52,7 @@ func initialize(target: Node3D, config: ThirdPersonCameraConfig = null) -> Valid
 	active_config = resolved
 	_current_distance = resolved.follow_distance
 	pitch_deg = clamp_pitch(pitch_deg)
-	_pivot_pos = target.position + Vector3(0.0, resolved.camera_height, 0.0)
+	_pivot_pos = _get_target_position() + Vector3(0.0, resolved.camera_height, 0.0)
 
 	_camera = Camera3D.new()
 	_camera.name = "FollowCamera"
@@ -134,7 +143,7 @@ func step_follow(delta: float) -> void:
 	if status != Status.READY or _target == null or active_config == null:
 		return
 	var safe_delta: float = maxf(delta, 0.0)
-	var target_pivot: Vector3 = _target.global_position + Vector3(0.0, active_config.camera_height, 0.0)
+	var target_pivot: Vector3 = _get_target_position() + Vector3(0.0, active_config.camera_height, 0.0)
 	var weight: float = 1.0 - exp(-active_config.follow_smoothing * safe_delta)
 	_pivot_pos = _pivot_pos.lerp(target_pivot, clampf(weight, 0.0, 1.0))
 
@@ -150,6 +159,12 @@ func step_follow(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	step_follow(delta)
+
+
+func _get_target_position() -> Vector3:
+	if _target == null:
+		return Vector3.ZERO
+	return _target.global_position if _target.is_inside_tree() else _target.position
 
 
 func _query_safe_distance(desired_dist: float) -> float:
@@ -178,9 +193,17 @@ func _apply_camera_transform(distance: float) -> void:
 	if _camera == null:
 		return
 	var cam_pos: Vector3 = compute_desired_camera_position(_pivot_pos, yaw_deg, pitch_deg, distance)
-	global_position = _pivot_pos
-	_camera.global_position = cam_pos
-	_camera.look_at(_pivot_pos, Vector3.UP)
+	if is_inside_tree():
+		# World-space transforms are only valid after the rig enters the SceneTree.
+		global_position = _pivot_pos
+		_camera.global_position = cam_pos
+		_camera.look_at(_pivot_pos, Vector3.UP)
+	else:
+		# Detached nodes use local transforms; global_position/look_at require tree membership.
+		position = _pivot_pos
+		_camera.position = cam_pos - _pivot_pos
+		if _camera.position.length_squared() > 0.000001:
+			_camera.basis = Basis.looking_at(-_camera.position, Vector3.UP)
 
 
 func _set_status(new_status: Status) -> void:
