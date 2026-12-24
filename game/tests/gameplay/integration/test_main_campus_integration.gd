@@ -43,12 +43,17 @@ static func _test_npc_dialogue_and_library_quest_flow(t: DomainTestAssert) -> vo
 	var mc: MainCampusController = _make_controller()
 	mc.initialize(CampusId.hatem_ali_college(), TEST_SAVE_PATH, Vector3(0.0, 0.0, 2.0))
 	var rahim: NpcCharacter = mc.npc_manager.get_active_npcs()[0]
-	mc.session.player.position = rahim.position
+	# Keep the player inside Rahim's interaction radius but outside both pickup
+	# radii. interact_nearest() intentionally prioritizes nearby world pickups.
+	mc.session.player.position = Vector3(0.0, 0.0, 0.0)
+	t.assert_true(mc.session.player.position.distance_to(rahim.position) <= MainCampusController.INTERACT_RANGE, "Dialogue fixture is within Rahim interaction range")
 
 	var talk_res: ValidationResult = mc.interact_nearest()
 	t.assert_true(talk_res.is_valid(), "Interacting near Rahim starts dialogue")
+	t.assert_eq(mc.dialogue_runtime.state, DialogueRuntime.State.ACTIVE, "Rahim interaction starts an active conversation")
 
-	mc.choose_dialogue_option(FirstDayDemoContent.OPT_FIRST_DAY_ID)
+	var option_res: ValidationResult = mc.choose_dialogue_option(FirstDayDemoContent.OPT_FIRST_DAY_ID)
+	t.assert_true(option_res.is_valid(), "Selecting first-day dialogue option succeeds")
 	t.assert_eq(mc.get_last_offered_quest_id(), FirstDayDemoContent.QUEST_LIBRARY_ID, "Library quest offered through dialogue")
 
 	t.assert_true(mc.quest_coordinator.accept_quest(FirstDayDemoContent.QUEST_LIBRARY_ID).is_valid(), "Library quest accepted")
