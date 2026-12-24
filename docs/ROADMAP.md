@@ -1,7 +1,7 @@
 # CampusVerse BD — Development Roadmap
 
 ## Phase 0 — Repository and feasibility
-- Pin Godot patch version after confirming current stable release and Android export.
+- [x] Pin initial prototype baseline to Godot 4.8 stable; validate Android export and patch compatibility on device.
 - Configure CI smoke build and code formatting/static checks.
 - Audit dependencies, licenses, maintenance and compatibility.
 - **Exit:** reproducible Android build and approved dependency register.
