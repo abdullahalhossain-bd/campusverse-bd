@@ -43,7 +43,7 @@
 - [x] Define reference provenance, rights, Blender-to-GLB workflow and provisional mobile budgets.
 - [x] Add versioned campus asset manifest schema and dependency-free GLB validator.
 - [x] Add automated validator tests and CI job.
-- [ ] Add embedded texture dimension/material/UV inspection.
+- [x] Add embedded texture dimension/material/UV inspection.
 - [ ] Add Blender batch export checks, LOD/collision workflow and Godot import smoke tests.
 - [ ] Profile representative assets on target Android devices and tune budgets.
 - **Exit:** one rights-cleared Hatem Ali campus asset moves reproducibly from Blender source to validated GLB and loads efficiently in Godot on Android.

@@ -28,3 +28,16 @@ No third-party Python package is required. Python 3.10+ is recommended.
 This increment inspects image dimensions and basic material/UV metadata. It does not perform visual texture/UV quality review, validate shader complexity, generate LODs/colliders, sign packages, or benchmark Android runtime performance. UV bounds are checked only when the GLB accessor contains min/max metadata; Blender export should preserve accessor bounds. Godot import and visual review remain required.
 
 See campus-content/hatem_ali_college/ASSET_PIPELINE.md for Blender conventions and provisional mobile budgets.
+
+
+## Blender batch export helper
+
+The Blender-side helper exports selected mesh objects to one GLB and writes a JSON technical report. It checks stable asset ID syntax, metric meter units, applied positive scale, triangle budget, UV bounds, material/texture metadata and texture dimensions before export.
+
+Example from PowerShell at the repository root (adjust the Blender executable and source file):
+
+~~~powershell
+& "C:\Program Files\Blender Foundation\Blender 4.3\blender.exe" --background "authoring\hatem_ali_college.blend" --python tools/asset_pipeline/blender_export.py -- --asset-id academic_block_main --kind building --output campus-content/hatem_ali_college/models/academic_block_main.glb --report campus-content/hatem_ali_college/models/academic_block_main.report.json
+~~~
+
+The helper does not invent rights metadata, generate LODs or collision geometry, or replace visual review. Add the report's technical values and SHA-256 to the campus manifest, attach the verified source/rights record, then run the dependency-free GLB validator. Blender must have its glTF 2.0 exporter enabled.
